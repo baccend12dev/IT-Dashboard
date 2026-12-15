@@ -8,23 +8,55 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// GetSystems godoc
-// @Summary Get all systems
-// @Description Get a list of all systems
-// GetSystems retrieves all systems from the database and sends them as a JSON response.
-// It queries the database for all system records and returns them to the client.
-// If no systems are found, it returns an empty list.
-// If a database error occurs, it returns an appropriate error response.
+type systemCountRow struct {
+	SystemId uint
+	Count    int64
+}
+
+func populateSystemCounts(systems []models.System) {
+	if len(systems) == 0 {
+		return
+	}
+
+	var docCounts []systemCountRow
+	config.DB.Model(&models.Documentation{}).Select("system_id, count(*) as count").Group("system_id").Scan(&docCounts)
+	docMap := make(map[uint]int64, len(docCounts))
+	for _, row := range docCounts {
+		docMap[row.SystemId] = row.Count
+	}
+
+	var noteCounts []systemCountRow
+	config.DB.Model(&models.Note{}).Where("system_id IS NOT NULL").Select("system_id, count(*) as count").Group("system_id").Scan(&noteCounts)
+	noteMap := make(map[uint]int64, len(noteCounts))
+	for _, row := range noteCounts {
+		noteMap[row.SystemId] = row.Count
+	}
+
+	var featCounts []systemCountRow
+	config.DB.Model(&models.FeatureRequest{}).Select("system_id, count(*) as count").Group("system_id").Scan(&featCounts)
+	featMap := make(map[uint]int64, len(featCounts))
+	for _, row := range featCounts {
+		featMap[row.SystemId] = row.Count
+	}
+
+	for i := range systems {
+		systems[i].DocsCount = docMap[systems[i].ID]
+		systems[i].NotesCount = noteMap[systems[i].ID]
+		systems[i].FeaturesCount = featMap[systems[i].ID]
+	}
+}
+
 // GetSystems godoc
 // @Summary      Get all systems
-// @Description  Get a list of all systems
+// @Description  Get a list of all systems with preloaded server and resource counts
 // @Tags         systems
 // @Produce      json
 // @Success      200  {array}   models.System
 // @Router       /api/systems [get]
 func GetSystems(c *gin.Context) {
-	var systems []models.System // Assuming you have a System model defined in your models package
-	config.DB.Find(&systems)
+	var systems []models.System
+	config.DB.Preload("Server").Order("is_pinned DESC, updated_at DESC").Find(&systems)
+	populateSystemCounts(systems)
 
 	c.JSON(http.StatusOK, systems)
 }
@@ -45,26 +77,14 @@ func GetSystemByID(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Id not found"})
 		return
 	}
+
+	config.DB.Model(&models.Documentation{}).Where("system_id = ?", system.ID).Count(&system.DocsCount)
+	config.DB.Model(&models.Note{}).Where("system_id = ?", system.ID).Count(&system.NotesCount)
+	config.DB.Model(&models.FeatureRequest{}).Where("system_id = ?", system.ID).Count(&system.FeaturesCount)
+
 	c.JSON(http.StatusOK, system)
 }
 
-// // create system database entry simple input example
-// func CreateSystem(c *gin.Context) {
-// 	var system models.System
-
-// 	//validasi request body
-// 	if err := c.ShouldBindJSON(&system); err != nil {
-// 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-// 		return
-// 	}
-
-// 	// simpan data ke database
-// 	config.DB.Create(&system)
-// 	c.JSON(http.StatusCreated, system)
-
-// }
-
-// recomended create system database entry with request body struct
 // CreateSystem godoc
 // @Summary      Create a new system
 // @Description  Create a new system database entry by providing system fields
@@ -87,27 +107,39 @@ func CreateSystem(c *gin.Context) {
 		})
 		return
 	}
-	// cek apakah server dengan ID yang diberikan ada di database
-	var server models.Server
-	if err := config.DB.First(&server, request.ServerId).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{
-			"error":   "Server not found",
-			"details": "Server dengan ID tersebut tidak tersedia di database",
-		})
-		return
+
+	var serverID *uint
+	if request.ServerId != nil && *request.ServerId > 0 {
+		var server models.Server
+		if err := config.DB.First(&server, *request.ServerId).Error; err != nil {
+			c.JSON(http.StatusNotFound, gin.H{
+				"error":   "Server not found",
+				"details": "Server dengan ID tersebut tidak tersedia di database",
+			})
+			return
+		}
+		serverID = request.ServerId
 	}
 
-	//create system sesuai dengan request body struct
+	env := request.Environment
+	if env == "" {
+		env = "Production"
+	}
+
 	system := models.System{
 		Name:        request.Name,
 		Type:        request.Type,
 		Links:       request.Links,
-		ServerId:    request.ServerId,
+		ExtraLinks:  request.ExtraLinks,
+		ServerId:    serverID,
 		Status:      request.Status,
+		Category:    request.Category,
+		Environment: env,
+		Owner:       request.Owner,
+		IsPinned:    request.IsPinned,
 		Description: request.Description,
 	}
 
-	// simpan data ke database
 	if err := config.DB.Create(&system).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error":   "Failed to create system",
@@ -115,15 +147,14 @@ func CreateSystem(c *gin.Context) {
 		})
 		return
 	}
-	// return response dengan data system yang baru dibuat
+
+	config.DB.Preload("Server").First(&system, system.ID)
 	c.JSON(http.StatusCreated, gin.H{
 		"message": "System created successfully",
 		"system":  system,
 	})
-
 }
 
-// update function for system
 // UpdateSystem godoc
 // @Summary      Update a system
 // @Description  Update details of an existing system by ID
@@ -131,7 +162,7 @@ func CreateSystem(c *gin.Context) {
 // @Accept       json
 // @Produce      json
 // @Param        id   path      int  true  "System ID"
-// @Param        request body   models.System  true  "Fields to update"
+// @Param        request body   models.UpdateSystemRequest  true  "Fields to update"
 // @Success      200  {object}  models.System
 // @Failure      400  {object}  map[string]string "error: Bad request"
 // @Failure      404  {object}  map[string]string "error: Id not found"
@@ -141,34 +172,73 @@ func UpdateSystem(c *gin.Context) {
 	var system models.System
 	id := c.Param("id")
 
-	// 1. Cari data lama berdasarkan ID
-	// Gunakan .First() untuk memastikan data memang ada di DB
 	if err := config.DB.First(&system, id).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Id not found"})
 		return
 	}
 
-	// 2. Bind JSON dari request body ke struct system
-	// Ini akan menimpa field yang dikirimkan di JSON
-	if err := c.ShouldBindJSON(&system); err != nil {
+	var request models.UpdateSystemRequest
+	if err := c.ShouldBindJSON(&request); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	// 3. Simpan perubahan (Gunakan Updates, bukan Save)
-	// .Model(&system) memastikan GORM tahu record mana yang diupdate (berdasarkan ID)
-	if err := config.DB.Model(&system).Updates(&system).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update database"})
-		return
+	updates := make(map[string]interface{})
+	if request.Name != nil {
+		updates["name"] = *request.Name
+	}
+	if request.Type != nil {
+		updates["type"] = *request.Type
+	}
+	if request.Links != nil {
+		updates["links"] = *request.Links
+	}
+	if request.ExtraLinks != nil {
+		updates["extra_links"] = *request.ExtraLinks
+	}
+	if request.ClearServer {
+		updates["server_id"] = nil
+	} else if request.ServerId != nil {
+		if *request.ServerId == 0 {
+			updates["server_id"] = nil
+		} else {
+			var server models.Server
+			if err := config.DB.First(&server, *request.ServerId).Error; err != nil {
+				c.JSON(http.StatusNotFound, gin.H{"error": "Server not found"})
+				return
+			}
+			updates["server_id"] = *request.ServerId
+		}
+	}
+	if request.Status != nil {
+		updates["status"] = *request.Status
+	}
+	if request.Category != nil {
+		updates["category"] = *request.Category
+	}
+	if request.Environment != nil {
+		updates["environment"] = *request.Environment
+	}
+	if request.Owner != nil {
+		updates["owner"] = *request.Owner
+	}
+	if request.IsPinned != nil {
+		updates["is_pinned"] = *request.IsPinned
+	}
+	if request.Description != nil {
+		updates["description"] = *request.Description
 	}
 
-	// 4. Kembalikan data yang sudah diperbarui
+	if len(updates) > 0 {
+		if err := config.DB.Model(&system).Updates(updates).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update database"})
+			return
+		}
+	}
+
+	config.DB.Preload("Server").First(&system, id)
 	c.JSON(http.StatusOK, system)
 }
-
-// DeleteSystem is a handler function that deletes a system from the database based on the provided ID.
-// It retrieves the system record using the ID from the URL parameters, and if found, deletes it from the database.
-// If the system is not found, it returns a 404 Not Found response. If the deletion is successful, it returns a 204 No Content response.
 
 // DeleteSystem godoc
 // @Summary      Delete a system
@@ -184,19 +254,16 @@ func DeleteSystem(c *gin.Context) {
 	var system models.System
 	id := c.Param("id")
 
-	// 1. Cari data terlebih dahulu
 	if err := config.DB.First(&system, id).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Id not found"})
 		return
 	}
 
-	// 2. Hapus data
 	if err := config.DB.Delete(&system).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to delete data"})
 		return
 	}
 
-	// 3. Kembalikan response sukses dengan pesan
 	c.JSON(http.StatusOK, gin.H{
 		"message": "Delete successfully",
 		"id":      id,

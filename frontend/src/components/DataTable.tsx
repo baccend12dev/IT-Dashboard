@@ -14,12 +14,14 @@ interface DataTableProps<TData> {
   columns: ColumnDef<TData, any>[];
   data: TData[];
   searchPlaceholder?: string;
+  hideSearch?: boolean;
 }
 
 export function DataTable<TData>({
   columns,
   data,
   searchPlaceholder = 'Search...',
+  hideSearch = false,
 }: DataTableProps<TData>) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const [globalFilter, setGlobalFilter] = useState('');
@@ -47,18 +49,20 @@ export function DataTable<TData>({
   return (
     <div>
       {/* Search Input Bar */}
-      <div className="toolbar">
-        <div className="search-input-wrapper">
-          <Search size={16} className="search-icon" />
-          <input
-            type="text"
-            value={globalFilter}
-            onChange={(e) => setGlobalFilter(e.target.value)}
-            placeholder={searchPlaceholder}
-            className="form-input search-input"
-          />
+      {!hideSearch && (
+        <div className="toolbar">
+          <div className="search-input-wrapper">
+            <Search size={16} className="search-icon" />
+            <input
+              type="text"
+              value={globalFilter}
+              onChange={(e) => setGlobalFilter(e.target.value)}
+              placeholder={searchPlaceholder}
+              className="form-input search-input"
+            />
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Table Container */}
       <div className="table-container">

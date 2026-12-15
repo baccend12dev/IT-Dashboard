@@ -1,18 +1,40 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Outlet, Link, useNavigate, useLocation } from '@tanstack/react-router';
 import { useAuth } from '../context/AuthContext';
-import { LayoutDashboard, BookOpen, LogOut, ShieldAlert, Cpu, Server as ServerIcon, Clock } from 'lucide-react';
+import { GlobalSearchModal } from '../components/GlobalSearchModal';
+import {
+  Terminal,
+  LogOut,
+  Search,
+  Globe,
+  BookOpen,
+  StickyNote,
+  Server as ServerIcon,
+  Clock,
+} from 'lucide-react';
 
 export const DashboardLayout: React.FC = () => {
   const { user, isAuthenticated, isLoading, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
 
-  React.useEffect(() => {
+  useEffect(() => {
     if (!isLoading && !isAuthenticated) {
       navigate({ to: '/login' });
     }
   }, [isLoading, isAuthenticated, navigate]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   const handleLogout = () => {
     logout();
@@ -23,115 +45,97 @@ export const DashboardLayout: React.FC = () => {
     return (
       <div style={{ display: 'flex', height: '100vh', alignItems: 'center', justifyContent: 'center', backgroundColor: 'var(--bg-primary)' }}>
         <div style={{ textAlign: 'center' }}>
-          <div style={{ width: '40px', height: '40px', border: '3px solid var(--border)', borderTopColor: 'var(--accent)', borderRadius: '50%', animation: 'spin 1s linear infinite', margin: '0 auto 16px' }} />
-          <p style={{ color: 'var(--text-secondary)' }}>Loading dashboard...</p>
+          <div style={{ width: '36px', height: '36px', border: '3px solid var(--border)', borderTopColor: 'var(--accent)', borderRadius: '50%', animation: 'spin 1s linear infinite', margin: '0 auto 12px' }} />
+          <p style={{ color: 'var(--text-secondary)', fontSize: '13.5px' }}>Loading workspace...</p>
         </div>
-        <style>{`
-          @keyframes spin {
-            to { transform: rotate(360deg); }
-          }
-        `}</style>
       </div>
     );
   }
 
   if (!user) return null;
 
-  // Derive header title based on current route path
-  let headerTitle = 'IT Systems Overview';
-  if (location.pathname.includes('/systems/')) {
-    headerTitle = 'System Management Details';
-  } else if (location.pathname.includes('/servers')) {
-    headerTitle = 'Host Servers Pool';
-  } else if (location.pathname.includes('/documentations/new')) {
-    headerTitle = 'Create Global System Documentation';
-  } else if (location.pathname.includes('/pending-requests')) {
-    headerTitle = 'Pending Feature Requests';
-  }
+  const isDirectoryActive =
+    location.pathname === '/dashboard' ||
+    location.pathname === '/dashboard/' ||
+    location.pathname.includes('/systems/');
+  const isDocsActive = location.pathname.includes('/documentations');
+  const isNotesActive = location.pathname.includes('/notes');
+  const isServersActive = location.pathname.includes('/servers');
+  const isRequestsActive = location.pathname.includes('/pending-requests');
 
   return (
-    <div className="dashboard-shell">
-      {/* Sidebar navigation */}
-      <aside className="sidebar">
-        <div className="sidebar-header">
-          <div className="sidebar-logo">
-            <Cpu size={18} />
+    <div className="app-shell">
+      {/* Stitch Sticky Top Application Bar */}
+      <header className="topbar">
+        <div className="topbar-inner">
+          {/* Left: Brand & Primary Nav */}
+          <div className="topbar-left">
+            <Link to="/dashboard" className="brand-link">
+              <span className="brand-mark">
+                <Terminal size={17} />
+              </span>
+              <span className="brand-name">Internal App &amp; Runbook Vault</span>
+            </Link>
+
+            <nav aria-label="Primary navigation" className="topnav">
+              <Link to="/dashboard" className={`topnav-item ${isDirectoryActive ? 'active' : ''}`}>
+                <Globe size={15} />
+                <span>System Directory</span>
+              </Link>
+              <Link to="/dashboard/documentations" className={`topnav-item ${isDocsActive ? 'active' : ''}`}>
+                <BookOpen size={15} />
+                <span>Runbooks &amp; Docs</span>
+              </Link>
+              <Link to="/dashboard/notes" className={`topnav-item ${isNotesActive ? 'active' : ''}`}>
+                <StickyNote size={15} />
+                <span>Notes</span>
+              </Link>
+              <Link to="/dashboard/servers" className={`topnav-item ${isServersActive ? 'active' : ''}`}>
+                <ServerIcon size={15} />
+                <span>Servers</span>
+              </Link>
+              <Link to="/dashboard/pending-requests" className={`topnav-item ${isRequestsActive ? 'active' : ''}`}>
+                <Clock size={15} />
+                <span>Requests</span>
+              </Link>
+            </nav>
           </div>
-          <span className="sidebar-brand">IT DASHBOARD</span>
-        </div>
 
-        <nav className="sidebar-nav">
-          <Link
-            to="/dashboard"
-            className={`sidebar-item ${location.pathname === '/dashboard' || location.pathname === '/dashboard/' ? 'active' : ''}`}
-          >
-            <LayoutDashboard size={18} />
-            <span>Systems Dashboard</span>
-          </Link>
+          {/* Right: Global Search & User Actions */}
+          <div className="topbar-right">
+            <button type="button" className="search-trigger" onClick={() => setIsSearchOpen(true)}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                <Search size={14} />
+                <span>Search app, URL, docs, notes...</span>
+              </span>
+              <span className="kbd">Ctrl K</span>
+            </button>
 
-          <Link
-            to="/dashboard/servers"
-            className={`sidebar-item ${location.pathname.includes('/servers') ? 'active' : ''}`}
-          >
-            <ServerIcon size={18} />
-            <span>Servers Manager</span>
-          </Link>
-
-          <Link
-            to="/dashboard/documentations/new"
-            className={`sidebar-item ${location.pathname.includes('/documentations/new') ? 'active' : ''}`}
-          >
-            <BookOpen size={18} />
-            <span>Add Documentation</span>
-          </Link>
-
-          <Link
-            to="/dashboard/pending-requests"
-            className={`sidebar-item ${location.pathname.includes('/pending-requests') ? 'active' : ''}`}
-          >
-            <Clock size={18} />
-            <span>Pending Requests</span>
-          </Link>
-        </nav>
-
-        <div className="sidebar-footer">
-          <div className="sidebar-user">
-            <div className="user-avatar">
-              {user.username.substring(0, 2).toUpperCase()}
+            <div className="user-chip" title={`Logged in as ${user.username} (${user.role})`}>
+              <span className="user-avatar-sm">{user.username.substring(0, 2).toUpperCase()}</span>
+              <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{user.username}</span>
+              <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>· {user.role}</span>
             </div>
-            <div className="user-info">
-              <div className="user-name">{user.username}</div>
-              <div className="user-role">{user.role}</div>
-            </div>
-          </div>
 
-          <button
-            onClick={handleLogout}
-            className="btn btn-secondary btn-sm"
-            style={{ width: '100%', display: 'flex', justifyContent: 'center', gap: '8px', color: 'var(--danger)' }}
-          >
-            <LogOut size={14} />
-            <span>Logout</span>
-          </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="icon-btn"
+              title="Logout"
+              style={{ color: 'var(--danger)' }}
+            >
+              <LogOut size={15} />
+            </button>
+          </div>
         </div>
-      </aside>
+      </header>
 
-      {/* Main dashboard content */}
-      <div className="main-content">
-        <header className="header">
-          <h1 className="header-title">{headerTitle}</h1>
-          <div className="header-actions">
-            <span style={{ fontSize: '13px', display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-secondary)' }}>
-              <ShieldAlert size={14} style={{ color: user.role === 'Viewer' ? 'var(--warning)' : 'var(--success)' }} />
-              Role: <strong>{user.role}</strong>
-            </span>
-          </div>
-        </header>
+      {/* Main Fluid Engineering Workspace */}
+      <main className="workspace-main">
+        <Outlet />
+      </main>
 
-        <main className="content-body">
-          <Outlet />
-        </main>
-      </div>
+      <GlobalSearchModal isOpen={isSearchOpen} onClose={() => setIsSearchOpen(false)} />
     </div>
   );
 };

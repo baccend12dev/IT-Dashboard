@@ -209,9 +209,12 @@ export const ServersOverview: React.FC = () => {
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '12px', marginBottom: '20px' }}>
         <div>
-          <p style={{ color: 'var(--text-secondary)' }}>Manage the physical/virtual host servers that systems deploy on.</p>
+          <h1 style={{ fontSize: '28px', fontWeight: 700, letterSpacing: '-0.025em', lineHeight: 1.2 }}>Host Servers</h1>
+          <p style={{ color: 'var(--text-secondary)', fontSize: '14px', marginTop: '4px' }}>
+            Manage the physical and virtual host servers where internal systems are deployed.
+          </p>
         </div>
         {!isViewer && (
           <button onClick={openCreateModal} className="btn btn-primary">
@@ -221,9 +224,7 @@ export const ServersOverview: React.FC = () => {
         )}
       </div>
 
-      <div className="card" style={{ padding: '20px' }}>
-        <DataTable columns={columns} data={servers} searchPlaceholder="Search servers by name, IP, location..." />
-      </div>
+      <DataTable columns={columns} data={servers} searchPlaceholder="Search servers by name, IP, OS, location..." />
 
       {/* Create / Edit Modal */}
       {isModalOpen && (

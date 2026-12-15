@@ -5,13 +5,104 @@ import (
 	"backend/models"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 )
 
-// GetNotesBySystemID godoc
-// kemungkinan tidak diguankan karena sudah ada di system controller
-// tapi tetap dibuat jika note banyak untuk bisa filter dan paginate
+// GetAllNotes retrieves all notes (both system-linked and standalone general notes)
+// @Summary      Get all notes
+// @Description  Get all notes across systems and standalone general notes with optional filters
+// @Tags         notes
+// @Produce      json
+// @Param        system_id   query     int     false  "Filter by system ID"
+// @Param        standalone  query     bool    false  "If true, return only general/standalone notes"
+// @Param        label       query     string  false  "Filter by label"
+// @Param        search      query     string  false  "Search keyword"
+// @Success      200  {array}   models.Note
+// @Router       /api/notes [get]
+func GetAllNotes(c *gin.Context) {
+	var notes []models.Note
+	query := config.DB.Preload("System").Order("is_pinned DESC, created_at DESC")
+
+	if c.Query("standalone") == "true" {
+		query = query.Where("system_id IS NULL")
+	} else if systemID := c.Query("system_id"); systemID != "" {
+		query = query.Where("system_id = ?", systemID)
+	}
+
+	if label := c.Query("label"); label != "" {
+		query = query.Where("label = ?", label)
+	}
+
+	if search := strings.TrimSpace(c.Query("search")); search != "" {
+		pattern := "%" + strings.ToLower(search) + "%"
+		query = query.Where("LOWER(title) LIKE ? OR LOWER(content) LIKE ? OR LOWER(tags) LIKE ? OR LOWER(label) LIKE ?", pattern, pattern, pattern, pattern)
+	}
+
+	if err := query.Find(&notes).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal mengambil catatan"})
+		return
+	}
+
+	c.JSON(http.StatusOK, notes)
+}
+
+// CreateGlobalNote creates either a standalone general note or a note linked to a system via system_id
+// @Summary      Create a note (standalone or system-linked)
+// @Description  Create a general standalone note or attach it to a system via optional system_id
+// @Tags         notes
+// @Accept       json
+// @Produce      json
+// @Param        request body   models.CreateNoteRequest  true  "Note payload"
+// @Success      201  {object}  models.Note
+// @Router       /api/notes [post]
+func CreateGlobalNote(c *gin.Context) {
+	var request models.CreateNoteRequest
+	if err := c.ShouldBindJSON(&request); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error":   "Invalid request body",
+			"details": err.Error(),
+		})
+		return
+	}
+
+	var sysID *uint
+	if request.SystemId != nil && *request.SystemId > 0 {
+		var system models.System
+		if err := config.DB.First(&system, *request.SystemId).Error; err != nil {
+			c.JSON(http.StatusNotFound, gin.H{
+				"error": "System tidak ditemukan.",
+			})
+			return
+		}
+		sysID = request.SystemId
+	}
+
+	label := strings.TrimSpace(request.Label)
+	if label == "" {
+		label = "General"
+	}
+
+	note := models.Note{
+		SystemId: sysID,
+		Title:    request.Title,
+		Label:    label,
+		Tags:     strings.TrimSpace(request.Tags),
+		Content:  request.Content,
+		Author:   c.GetString("username"),
+		IsPinned: request.IsPinned,
+	}
+
+	if err := config.DB.Create(&note).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal menyimpan ke database"})
+		return
+	}
+
+	config.DB.Preload("System").First(&note, note.ID)
+	c.JSON(http.StatusCreated, note)
+}
+
 // GetNotesBySystemID godoc
 // @Summary      Get notes by system ID
 // @Description  Get a list of notes associated with a specific system
@@ -24,20 +115,20 @@ import (
 func GetNotesBySystemID(c *gin.Context) {
 	systemID := c.Param("id")
 	var notes []models.Note
-	config.DB.Where("system_id = ?", systemID).Find(&notes)
 
-	// Cek jika terjadi error pada database
-	if config.DB.Error != nil {
+	query := config.DB.Where("system_id = ?", systemID).Order("is_pinned DESC, created_at DESC")
+	if label := c.Query("label"); label != "" {
+		query = query.Where("label = ?", label)
+	}
+
+	if err := query.Find(&notes).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal mengambil catatan"})
 		return
 	}
-	// Return the notes as JSON response
+
 	c.JSON(http.StatusOK, notes)
 }
 
-// CreateNote godoc
-// @Summary Create a new note for a system
-// @Description Create a new note for a system by providing the system ID and note content
 // CreateNote godoc
 // @Summary      Create a new note
 // @Description  Create a new note for a system
@@ -53,7 +144,6 @@ func GetNotesBySystemID(c *gin.Context) {
 // @Router       /api/systems/{id}/notes [post]
 func CreateNote(c *gin.Context) {
 	systemIDStr := c.Param("id")
-	// Konversi string ke uint64 dulu, lalu ke uint
 	val, err := strconv.ParseUint(systemIDStr, 10, 32)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "ID System tidak valid"})
@@ -61,7 +151,6 @@ func CreateNote(c *gin.Context) {
 	}
 	systemID := uint(val)
 
-	// 1. CEK DULU: Apakah System dengan ID ini ada di database?
 	var system models.System
 	if err := config.DB.First(&system, systemID).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{
@@ -79,13 +168,21 @@ func CreateNote(c *gin.Context) {
 		return
 	}
 
-	note := models.Note{
-		SystemId: systemID,
-		Title:    request.Title,
-		Content:  request.Content,
+	label := strings.TrimSpace(request.Label)
+	if label == "" {
+		label = "General"
 	}
 
-	// Sebaiknya tangkap error jika database gagal simpan
+	note := models.Note{
+		SystemId: &systemID,
+		Title:    request.Title,
+		Label:    label,
+		Tags:     strings.TrimSpace(request.Tags),
+		Content:  request.Content,
+		Author:   c.GetString("username"),
+		IsPinned: request.IsPinned,
+	}
+
 	if err := config.DB.Create(&note).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal menyimpan ke database"})
 		return
@@ -94,15 +191,14 @@ func CreateNote(c *gin.Context) {
 	c.JSON(http.StatusCreated, note)
 }
 
-// UpdateNote updates a note's title and content by ID
-// UpdateNote godoc
+// UpdateNote updates a note's details by ID
 // @Summary      Update a note
 // @Description  Update details of an existing note record by note ID
 // @Tags         notes
 // @Accept       json
 // @Produce      json
 // @Param        id   path      int  true  "Note ID"
-// @Param        request body   models.CreateNoteRequest  true  "Note content payload"
+// @Param        request body   models.UpdateNoteRequest  true  "Note update payload"
 // @Success      200  {object}  models.Note
 // @Failure      400  {object}  map[string]string "error: Invalid request body"
 // @Failure      404  {object}  map[string]string "error: Catatan tidak ditemukan"
@@ -112,14 +208,12 @@ func UpdateNote(c *gin.Context) {
 	var note models.Note
 	id := c.Param("id")
 
-	// 1. Verify existence
 	if err := config.DB.First(&note, id).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Catatan tidak ditemukan"})
 		return
 	}
 
-	// 2. Bind request body
-	var request models.CreateNoteRequest
+	var request models.UpdateNoteRequest
 	if err := c.ShouldBindJSON(&request); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"error":   "Invalid request body",
@@ -128,19 +222,53 @@ func UpdateNote(c *gin.Context) {
 		return
 	}
 
-	note.Title = request.Title
-	note.Content = request.Content
-
-	if err := config.DB.Save(&note).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal memperbarui catatan di database"})
-		return
+	updates := make(map[string]interface{})
+	if request.Title != nil {
+		updates["title"] = *request.Title
+	}
+	if request.Content != nil {
+		updates["content"] = *request.Content
+	}
+	if request.Label != nil {
+		lbl := strings.TrimSpace(*request.Label)
+		if lbl == "" {
+			lbl = "General"
+		}
+		updates["label"] = lbl
+	}
+	if request.Tags != nil {
+		updates["tags"] = strings.TrimSpace(*request.Tags)
+	}
+	if request.IsPinned != nil {
+		updates["is_pinned"] = *request.IsPinned
+	}
+	if request.ClearSystem {
+		updates["system_id"] = nil
+	} else if request.SystemId != nil {
+		if *request.SystemId == 0 {
+			updates["system_id"] = nil
+		} else {
+			var system models.System
+			if err := config.DB.First(&system, *request.SystemId).Error; err != nil {
+				c.JSON(http.StatusNotFound, gin.H{"error": "System tidak ditemukan"})
+				return
+			}
+			updates["system_id"] = *request.SystemId
+		}
 	}
 
+	if len(updates) > 0 {
+		if err := config.DB.Model(&note).Updates(updates).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal memperbarui catatan di database"})
+			return
+		}
+	}
+
+	config.DB.Preload("System").First(&note, id)
 	c.JSON(http.StatusOK, note)
 }
 
 // DeleteNote deletes a note by ID
-// DeleteNote godoc
 // @Summary      Delete a note
 // @Description  Delete a note record from database by note ID
 // @Tags         notes
@@ -154,13 +282,11 @@ func DeleteNote(c *gin.Context) {
 	var note models.Note
 	id := c.Param("id")
 
-	// 1. Check if exists
 	if err := config.DB.First(&note, id).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Catatan tidak ditemukan"})
 		return
 	}
 
-	// 2. Delete record
 	if err := config.DB.Delete(&note).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal menghapus catatan"})
 		return

@@ -1,39 +1,44 @@
 package models
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 type Documentation struct {
-	ID        uint      `gorm:"primaryKey" json:"id"`
-	SystemId  uint      `json:"system_id"`
-	Title     string    `gorm:"type:varchar(255)" json:"title"`
-	Category  string    `gorm:"type:varchar(100)" json:"category"`
-	Content   string    `gorm:"type:text" json:"content"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID          uint      `gorm:"primaryKey" json:"id"`
+	SystemId    uint      `json:"system_id"`
+	System      *System   `gorm:"foreignKey:SystemId" json:"system,omitempty"`
+	CreatedByID *uint     `gorm:"index" json:"created_by_id"`
+	Title       string    `gorm:"type:varchar(255)" json:"title"`
+	Category    string    `gorm:"type:varchar(100)" json:"category"`
+	Tags        string    `gorm:"type:varchar(500)" json:"tags"`
+	Content     string    `gorm:"type:text" json:"content"`
+	Author      string    `gorm:"type:varchar(100)" json:"author"`
+	UpdatedBy   string    `gorm:"type:varchar(100)" json:"updated_by"`
+	IsPinned    bool      `gorm:"default:false" json:"is_pinned"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 type CreateDocumentationRequest struct {
 	Title    string `json:"title" binding:"required"`
 	Category string `json:"category" binding:"required"`
+	Tags     string `json:"tags"`
 	Content  string `json:"content" binding:"required"`
+	IsPinned bool   `json:"is_pinned"`
 }
 
 type UpdateDocumentationRequest struct {
-	Title    string `json:"title"`
-	Category string `json:"category"`
-	Content  string `json:"content"`
+	Title    string  `json:"title"`
+	Category string  `json:"category"`
+	Tags     *string `json:"tags"`
+	Content  string  `json:"content"`
+	IsPinned *bool   `json:"is_pinned"`
 }
 
-// IsValidDocumentationCategory checks if the given category string is one of the allowed categories
+// IsValidDocumentationCategory allows any non-empty custom category up to 100 characters
 func IsValidDocumentationCategory(category string) bool {
-	switch category {
-	case "Business Flow",
-		"Technical Flow",
-		"API Documentation",
-		"Database Documentation",
-		"Deployment Guide",
-		"User Manual":
-		return true
-	}
-	return false
+	trimmed := strings.TrimSpace(category)
+	return len(trimmed) > 0 && len(trimmed) <= 100
 }

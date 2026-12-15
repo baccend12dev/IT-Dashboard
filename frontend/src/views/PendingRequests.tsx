@@ -116,17 +116,16 @@ export const PendingRequests: React.FC = () => {
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '12px', marginBottom: '20px' }}>
         <div>
-          <p style={{ color: 'var(--text-secondary)' }}>
-            List of all feature requests that are currently pending implementation across all enterprise systems.
+          <h1 style={{ fontSize: '28px', fontWeight: 700, letterSpacing: '-0.025em', lineHeight: 1.2 }}>Pending Feature Requests</h1>
+          <p style={{ color: 'var(--text-secondary)', fontSize: '14px', marginTop: '4px' }}>
+            List of all feature requests currently pending implementation across all internal systems.
           </p>
         </div>
       </div>
 
-      <div className="card" style={{ padding: '20px' }}>
-        <DataTable columns={columns} data={requests} searchPlaceholder="Search pending features..." />
-      </div>
+      <DataTable columns={columns} data={requests} searchPlaceholder="Search pending features..." />
     </div>
   );
 };

@@ -20,6 +20,19 @@ func SetupNoteRoutes(router *gin.Engine) {
 		}
 	}
 
+	// Global & standalone notes routes
+	globalNotes := router.Group("/api/notes")
+	globalNotes.Use(middleware.AuthMiddleware())
+	{
+		globalNotes.GET("", controllers.GetAllNotes)
+
+		writeGlobal := globalNotes.Group("")
+		writeGlobal.Use(middleware.RoleMiddleware("Administrator", "Developer"))
+		{
+			writeGlobal.POST("", controllers.CreateGlobalNote)
+		}
+	}
+
 	noteIndividual := router.Group("/api/notes/:id")
 	noteIndividual.Use(middleware.AuthMiddleware(), middleware.RoleMiddleware("Administrator", "Developer"))
 	{

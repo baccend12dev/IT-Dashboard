@@ -40,8 +40,8 @@ func TestGetNotesBySystemID(t *testing.T) {
 	config.DB.Create(&system)
 
 	notes := []models.Note{
-		{SystemId: system.ID, Title: "Note 1", Content: "Content 1"},
-		{SystemId: system.ID, Title: "Note 2", Content: "Content 2"},
+		{SystemId: &system.ID, Title: "Note 1", Content: "Content 1"},
+		{SystemId: &system.ID, Title: "Note 2", Content: "Content 2"},
 	}
 	for _, note := range notes {
 		config.DB.Create(&note)
@@ -115,7 +115,7 @@ func TestUpdateNote(t *testing.T) {
 	system := models.System{Name: "System A"}
 	config.DB.Create(&system)
 
-	note := models.Note{SystemId: system.ID, Title: "Old Title", Content: "Old Content"}
+	note := models.Note{SystemId: &system.ID, Title: "Old Title", Content: "Old Content"}
 	config.DB.Create(&note)
 
 	r := gin.Default()
@@ -146,7 +146,7 @@ func TestDeleteNote(t *testing.T) {
 	system := models.System{Name: "System A"}
 	config.DB.Create(&system)
 
-	note := models.Note{SystemId: system.ID, Title: "To Delete", Content: "Content"}
+	note := models.Note{SystemId: &system.ID, Title: "To Delete", Content: "Content"}
 	config.DB.Create(&note)
 
 	r := gin.Default()

@@ -1,12 +1,13 @@
-import { createRootRoute, createRoute, createRouter, Navigate } from '@tanstack/react-router';
+import { createRootRoute, createRoute, createRouter, Navigate, Outlet } from '@tanstack/react-router';
 import { LoginView } from './views/LoginView';
 import { DashboardLayout } from './views/DashboardLayout';
 import { SystemsOverview } from './views/SystemsOverview';
 import { ServersOverview } from './views/ServersOverview';
 import { SystemDetail } from './views/SystemDetail';
 import { GlobalAddDocumentation } from './views/GlobalAddDocumentation';
+import { AllDocumentations } from './views/AllDocumentations';
+import { AllNotes } from './views/AllNotes';
 import { PendingRequests } from './views/PendingRequests';
-import { Outlet } from '@tanstack/react-router';
 
 // 1. Root route
 const rootRoute = createRootRoute({
@@ -34,7 +35,7 @@ const dashboardRoute = createRoute({
   component: DashboardLayout,
 });
 
-// 5. Dashboard index route (Lists IT systems)
+// 5. Dashboard index route (Lists IT systems / websites)
 const dashboardIndexRoute = createRoute({
   getParentRoute: () => dashboardRoute,
   path: '/',
@@ -48,21 +49,35 @@ const serversRoute = createRoute({
   component: ServersOverview,
 });
 
-// 7. System detail route (Manages specific systems with dynamic parameters)
+// 7. System detail route
 const systemDetailRoute = createRoute({
   getParentRoute: () => dashboardRoute,
   path: '/systems/$systemId',
   component: SystemDetail,
 });
 
-// 8. Global add doc route (Directly posts writeups)
+// 8. All documentations explorer
+const allDocumentationsRoute = createRoute({
+  getParentRoute: () => dashboardRoute,
+  path: '/documentations',
+  component: AllDocumentations,
+});
+
+// 9. Global add doc route
 const createDocumentationRoute = createRoute({
   getParentRoute: () => dashboardRoute,
   path: '/documentations/new',
   component: GlobalAddDocumentation,
 });
 
-// 9. Pending feature requests route
+// 10. All notes explorer (System + Standalone/General notes)
+const allNotesRoute = createRoute({
+  getParentRoute: () => dashboardRoute,
+  path: '/notes',
+  component: AllNotes,
+});
+
+// 11. Pending feature requests route
 const pendingRequestsRoute = createRoute({
   getParentRoute: () => dashboardRoute,
   path: '/pending-requests',
@@ -77,17 +92,17 @@ const routeTree = rootRoute.addChildren([
     dashboardIndexRoute,
     serversRoute,
     systemDetailRoute,
+    allDocumentationsRoute,
     createDocumentationRoute,
+    allNotesRoute,
     pendingRequestsRoute,
   ]),
 ]);
 
-// Export router instance
 export const router = createRouter({
   routeTree,
 });
 
-// Register router module type safety
 declare module '@tanstack/react-router' {
   interface Register {
     router: typeof router;

@@ -21,6 +21,9 @@ func SetupDocumentationRoutes(router *gin.Engine) {
 		}
 	}
 
+	// global list of all documentations across systems
+	router.GET("/api/documentations", middleware.AuthMiddleware(), controllers.GetAllDocumentations)
+
 	// routes for single documentation operations
 	router.GET("/api/documentations/:id", middleware.AuthMiddleware(), controllers.GetDocumentationByID)
 

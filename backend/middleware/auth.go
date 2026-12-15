@@ -1,6 +1,8 @@
 package middleware
 
 import (
+	"backend/config"
+	"backend/models"
 	"backend/utils"
 	"net/http"
 	"strings"
@@ -8,7 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// AuthMiddleware authenticates requests using Bearer JWT tokens
+// AuthMiddleware authenticates requests using Bearer JWT tokens and verifies the user is still active
 func AuthMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		authHeader := c.GetHeader("Authorization")
@@ -32,10 +34,29 @@ func AuthMiddleware() gin.HandlerFunc {
 			return
 		}
 
+		// Verify user still exists and is active in DB (instant revocation on deactivation or role update)
+		role := claims.Role
+		username := claims.Username
+		if config.DB != nil {
+			var user models.User
+			if err := config.DB.First(&user, claims.UserID).Error; err != nil {
+				c.JSON(http.StatusUnauthorized, gin.H{"error": "Akun tidak ditemukan atau telah dihapus"})
+				c.Abort()
+				return
+			}
+			if !user.IsActive {
+				c.JSON(http.StatusUnauthorized, gin.H{"error": "Akun Anda dinonaktifkan. Hubungi Administrator."})
+				c.Abort()
+				return
+			}
+			role = user.Role
+			username = user.Username
+		}
+
 		// Store user data in context for downstream handlers
 		c.Set("userID", claims.UserID)
-		c.Set("username", claims.Username)
-		c.Set("role", claims.Role)
+		c.Set("username", username)
+		c.Set("role", role)
 
 		c.Next()
 	}

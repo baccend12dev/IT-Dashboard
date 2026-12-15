@@ -5,12 +5,45 @@ import (
 	"backend/models"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 )
 
-// GetDocumentationsBySystemID retrieves all documentation entries for a specific system (with optional category filter)
-// GetDocumentationsBySystemID godoc
+// GetAllDocumentations retrieves all documentation entries across all systems with optional filters
+// @Summary      Get all documentations
+// @Description  Get all documentations across systems with optional search, category, and system_id filters
+// @Tags         documentations
+// @Produce      json
+// @Param        search     query     string  false  "Search keyword"
+// @Param        category   query     string  false  "Filter by category"
+// @Param        system_id  query     int     false  "Filter by system ID"
+// @Success      200  {array}   models.Documentation
+// @Router       /api/documentations [get]
+func GetAllDocumentations(c *gin.Context) {
+	var docs []models.Documentation
+	query := config.DB.Preload("System").Order("is_pinned DESC, updated_at DESC")
+
+	if systemID := c.Query("system_id"); systemID != "" {
+		query = query.Where("system_id = ?", systemID)
+	}
+	if category := c.Query("category"); category != "" {
+		query = query.Where("category = ?", category)
+	}
+	if search := strings.TrimSpace(c.Query("search")); search != "" {
+		pattern := "%" + strings.ToLower(search) + "%"
+		query = query.Where("LOWER(title) LIKE ? OR LOWER(content) LIKE ? OR LOWER(tags) LIKE ? OR LOWER(category) LIKE ?", pattern, pattern, pattern, pattern)
+	}
+
+	if err := query.Find(&docs).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal mengambil data dokumentasi"})
+		return
+	}
+
+	c.JSON(http.StatusOK, docs)
+}
+
+// GetDocumentationsBySystemID retrieves all documentation entries for a specific system (with optional category/search filter)
 // @Summary      Get system documentations
 // @Description  Get a list of documentations associated with a system ID, optionally filtered by category
 // @Tags         documentations
@@ -23,16 +56,19 @@ import (
 func GetDocumentationsBySystemID(c *gin.Context) {
 	systemID := c.Param("id")
 	categoryQuery := c.Query("category")
+	searchQuery := strings.TrimSpace(c.Query("search"))
 	var docs []models.Documentation
 
-	query := config.DB.Where("system_id = ?", systemID)
+	query := config.DB.Where("system_id = ?", systemID).Order("is_pinned DESC, updated_at DESC")
 	if categoryQuery != "" {
 		query = query.Where("category = ?", categoryQuery)
 	}
+	if searchQuery != "" {
+		pattern := "%" + strings.ToLower(searchQuery) + "%"
+		query = query.Where("LOWER(title) LIKE ? OR LOWER(content) LIKE ? OR LOWER(tags) LIKE ?", pattern, pattern, pattern)
+	}
 
-	query.Find(&docs)
-
-	if config.DB.Error != nil {
+	if err := query.Find(&docs).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal mengambil data dokumentasi"})
 		return
 	}
@@ -41,7 +77,6 @@ func GetDocumentationsBySystemID(c *gin.Context) {
 }
 
 // GetDocumentationByID retrieves a single documentation record by ID
-// GetDocumentationByID godoc
 // @Summary      Get documentation by ID
 // @Description  Get details of a single documentation entry by ID
 // @Tags         documentations
@@ -54,7 +89,7 @@ func GetDocumentationByID(c *gin.Context) {
 	var doc models.Documentation
 	id := c.Param("id")
 
-	if err := config.DB.First(&doc, id).Error; err != nil {
+	if err := config.DB.Preload("System").First(&doc, id).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Dokumentasi tidak ditemukan"})
 		return
 	}
@@ -63,7 +98,6 @@ func GetDocumentationByID(c *gin.Context) {
 }
 
 // CreateDocumentation creates a new documentation entry for a system
-// CreateDocumentation godoc
 // @Summary      Create documentation
 // @Description  Create a new documentation entry for a system
 // @Tags         documentations
@@ -104,19 +138,26 @@ func CreateDocumentation(c *gin.Context) {
 		return
 	}
 
-	// 3. Validate Category
-	if !models.IsValidDocumentationCategory(request.Category) {
+	// 3. Validate Category (non-empty, max 100 chars)
+	trimmedCategory := strings.TrimSpace(request.Category)
+	if !models.IsValidDocumentationCategory(trimmedCategory) {
 		c.JSON(http.StatusBadRequest, gin.H{
-			"error": "Kategori dokumentasi tidak valid. Kategori yang diperbolehkan adalah: 'Business Flow', 'Technical Flow', 'API Documentation', 'Database Documentation', 'Deployment Guide', 'User Manual'",
+			"error": "Kategori dokumentasi harus diisi (maksimal 100 karakter)",
 		})
 		return
 	}
 
+	username := c.GetString("username")
+
 	doc := models.Documentation{
-		SystemId: systemID,
-		Title:    request.Title,
-		Category: request.Category,
-		Content:  request.Content,
+		SystemId:  systemID,
+		Title:     request.Title,
+		Category:  trimmedCategory,
+		Tags:      strings.TrimSpace(request.Tags),
+		Content:   request.Content,
+		Author:    username,
+		UpdatedBy: username,
+		IsPinned:  request.IsPinned,
 	}
 
 	// 4. Save to database
@@ -125,11 +166,11 @@ func CreateDocumentation(c *gin.Context) {
 		return
 	}
 
+	config.DB.Preload("System").First(&doc, doc.ID)
 	c.JSON(http.StatusCreated, doc)
 }
 
 // UpdateDocumentation updates a documentation entry
-// UpdateDocumentation godoc
 // @Summary      Update documentation
 // @Description  Update details of an existing documentation entry by ID
 // @Tags         documentations
@@ -146,37 +187,42 @@ func UpdateDocumentation(c *gin.Context) {
 	var doc models.Documentation
 	id := c.Param("id")
 
-	// 1. Verify existence
 	if err := config.DB.First(&doc, id).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Dokumentasi tidak ditemukan"})
 		return
 	}
 
-	// 2. Bind payload
 	var request models.UpdateDocumentationRequest
 	if err := c.ShouldBindJSON(&request); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	// 3. Validate category if provided
 	if request.Category != "" && !models.IsValidDocumentationCategory(request.Category) {
 		c.JSON(http.StatusBadRequest, gin.H{
-			"error": "Kategori dokumentasi tidak valid. Kategori yang diperbolehkan adalah: 'Business Flow', 'Technical Flow', 'API Documentation', 'Database Documentation', 'Deployment Guide', 'User Manual'",
+			"error": "Kategori dokumentasi tidak valid (maksimal 100 karakter)",
 		})
 		return
 	}
 
-	// 4. Apply updates
 	updates := make(map[string]interface{})
 	if request.Title != "" {
 		updates["title"] = request.Title
 	}
 	if request.Category != "" {
-		updates["category"] = request.Category
+		updates["category"] = strings.TrimSpace(request.Category)
+	}
+	if request.Tags != nil {
+		updates["tags"] = strings.TrimSpace(*request.Tags)
 	}
 	if request.Content != "" {
 		updates["content"] = request.Content
+	}
+	if request.IsPinned != nil {
+		updates["is_pinned"] = *request.IsPinned
+	}
+	if username := c.GetString("username"); username != "" {
+		updates["updated_by"] = username
 	}
 
 	if len(updates) > 0 {
@@ -186,13 +232,11 @@ func UpdateDocumentation(c *gin.Context) {
 		}
 	}
 
-	// Fetch updated record
-	config.DB.First(&doc, id)
+	config.DB.Preload("System").First(&doc, id)
 	c.JSON(http.StatusOK, doc)
 }
 
 // DeleteDocumentation deletes a documentation entry
-// DeleteDocumentation godoc
 // @Summary      Delete documentation
 // @Description  Delete a documentation entry from database by ID
 // @Tags         documentations
@@ -206,13 +250,11 @@ func DeleteDocumentation(c *gin.Context) {
 	var doc models.Documentation
 	id := c.Param("id")
 
-	// 1. Verify existence
 	if err := config.DB.First(&doc, id).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Dokumentasi tidak ditemukan"})
 		return
 	}
 
-	// 2. Delete record
 	if err := config.DB.Delete(&doc).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal menghapus dokumentasi"})
 		return
