@@ -8,6 +8,7 @@ import { GlobalAddDocumentation } from './views/GlobalAddDocumentation';
 import { AllDocumentations } from './views/AllDocumentations';
 import { AllNotes } from './views/AllNotes';
 import { PendingRequests } from './views/PendingRequests';
+import { UsersManagement } from './views/UsersManagement';
 
 // 1. Root route
 const rootRoute = createRootRoute({
@@ -84,6 +85,13 @@ const pendingRequestsRoute = createRoute({
   component: PendingRequests,
 });
 
+// 12. Users management route (Admin only)
+const usersRoute = createRoute({
+  getParentRoute: () => dashboardRoute,
+  path: '/users',
+  component: UsersManagement,
+});
+
 // Build route tree
 const routeTree = rootRoute.addChildren([
   indexRoute,
@@ -96,6 +104,7 @@ const routeTree = rootRoute.addChildren([
     createDocumentationRoute,
     allNotesRoute,
     pendingRequestsRoute,
+    usersRoute,
   ]),
 ]);
 

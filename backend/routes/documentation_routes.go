@@ -15,7 +15,7 @@ func SetupDocumentationRoutes(router *gin.Engine) {
 		documentationRoutes.GET("", controllers.GetDocumentationsBySystemID)
 
 		writeGroup := documentationRoutes.Group("")
-		writeGroup.Use(middleware.RoleMiddleware("Administrator", "Developer"))
+		writeGroup.Use(middleware.RoleMiddleware("Administrator", "Developer", "Intern"))
 		{
 			writeGroup.POST("", controllers.CreateDocumentation)
 		}
@@ -28,7 +28,7 @@ func SetupDocumentationRoutes(router *gin.Engine) {
 	router.GET("/api/documentations/:id", middleware.AuthMiddleware(), controllers.GetDocumentationByID)
 
 	docIndividual := router.Group("/api/documentations/:id")
-	docIndividual.Use(middleware.AuthMiddleware(), middleware.RoleMiddleware("Administrator", "Developer"))
+	docIndividual.Use(middleware.AuthMiddleware(), middleware.RoleMiddleware("Administrator", "Developer", "Intern"))
 	{
 		docIndividual.PUT("", controllers.UpdateDocumentation)
 		docIndividual.DELETE("", controllers.DeleteDocumentation)

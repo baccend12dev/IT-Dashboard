@@ -143,7 +143,8 @@ export const ServersOverview: React.FC = () => {
     }
   };
 
-  const isViewer = user?.role === 'Viewer';
+  const canManageServers = user?.role === 'Administrator' || user?.role === 'Developer';
+  const isIntern = user?.role === 'Intern';
 
   // Table Columns Definition
   const columns = React.useMemo<ColumnDef<Server>[]>(() => [
@@ -174,7 +175,7 @@ export const ServersOverview: React.FC = () => {
         const server = row.original;
         return (
           <div style={{ display: 'flex', gap: '8px' }}>
-            {!isViewer && (
+            {canManageServers && (
               <>
                 <button
                   onClick={() => openEditModal(server)}
@@ -196,7 +197,7 @@ export const ServersOverview: React.FC = () => {
         );
       },
     },
-  ], [isViewer]);
+  ], [canManageServers]);
 
   if (isLoading) {
     return (
@@ -216,13 +217,29 @@ export const ServersOverview: React.FC = () => {
             Manage the physical and virtual host servers where internal systems are deployed.
           </p>
         </div>
-        {!isViewer && (
+        {canManageServers && (
           <button onClick={openCreateModal} className="btn btn-primary">
             <Plus size={16} />
             <span>Add Server</span>
           </button>
         )}
       </div>
+
+      {isIntern && (
+        <div
+          style={{
+            marginBottom: '16px',
+            padding: '12px 16px',
+            borderRadius: 'var(--radius-md)',
+            background: 'var(--accent-soft)',
+            color: 'var(--accent-on-soft)',
+            border: '1px solid rgba(0, 55, 176, 0.2)',
+            fontSize: '13px',
+          }}
+        >
+          <strong>Mode Baca (Read-Only):</strong> Gunakan daftar server ini sebagai referensi lingkungan (OS, versi runtime, dan host) saat menyesuaikan dan mendaftarkan proyek magang / PKL kamu.
+        </div>
+      )}
 
       <DataTable columns={columns} data={servers} searchPlaceholder="Search servers by name, IP, OS, location..." />
 

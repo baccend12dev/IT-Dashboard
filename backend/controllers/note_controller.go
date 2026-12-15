@@ -3,6 +3,7 @@ package controllers
 import (
 	"backend/config"
 	"backend/models"
+	"backend/utils"
 	"net/http"
 	"strconv"
 	"strings"
@@ -10,20 +11,43 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// GetAllNotes retrieves all notes (both system-linked and standalone general notes)
-// @Summary      Get all notes
-// @Description  Get all notes across systems and standalone general notes with optional filters
-// @Tags         notes
-// @Produce      json
-// @Param        system_id   query     int     false  "Filter by system ID"
-// @Param        standalone  query     bool    false  "If true, return only general/standalone notes"
-// @Param        label       query     string  false  "Filter by label"
-// @Param        search      query     string  false  "Search keyword"
-// @Success      200  {array}   models.Note
-// @Router       /api/notes [get]
+func canModifyNote(note models.Note, userID uint, role string) bool {
+	if role == "Viewer" {
+		return false
+	}
+	if !utils.IsIntern(role) {
+		return role == "Administrator" || role == "Developer"
+	}
+	// Intern editing system-linked note: must own the system & system must not be example
+	if note.SystemId != nil {
+		if note.System != nil {
+			return utils.CanModifySystem(*note.System, userID, role)
+		}
+		var sys models.System
+		if err := config.DB.First(&sys, *note.SystemId).Error; err != nil {
+			return false
+		}
+		return utils.CanModifySystem(sys, userID, role)
+	}
+	// Standalone note: must be created by this intern
+	return note.CreatedByID != nil && *note.CreatedByID == userID
+}
+
+// GetAllNotes retrieves notes visible to the current user
 func GetAllNotes(c *gin.Context) {
+	userID, _, role := utils.GetAuthContext(c)
+
 	var notes []models.Note
 	query := config.DB.Preload("System").Order("is_pinned DESC, created_at DESC")
+
+	if utils.IsIntern(role) {
+		visibleIDs := utils.VisibleSystemIDs(config.DB, userID)
+		if len(visibleIDs) > 0 {
+			query = query.Where("(system_id IN ?) OR (system_id IS NULL AND created_by_id = ?)", visibleIDs, userID)
+		} else {
+			query = query.Where("system_id IS NULL AND created_by_id = ?", userID)
+		}
+	}
 
 	if c.Query("standalone") == "true" {
 		query = query.Where("system_id IS NULL")
@@ -49,15 +73,9 @@ func GetAllNotes(c *gin.Context) {
 }
 
 // CreateGlobalNote creates either a standalone general note or a note linked to a system via system_id
-// @Summary      Create a note (standalone or system-linked)
-// @Description  Create a general standalone note or attach it to a system via optional system_id
-// @Tags         notes
-// @Accept       json
-// @Produce      json
-// @Param        request body   models.CreateNoteRequest  true  "Note payload"
-// @Success      201  {object}  models.Note
-// @Router       /api/notes [post]
 func CreateGlobalNote(c *gin.Context) {
+	userID, username, role := utils.GetAuthContext(c)
+
 	var request models.CreateNoteRequest
 	if err := c.ShouldBindJSON(&request); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{
@@ -76,6 +94,12 @@ func CreateGlobalNote(c *gin.Context) {
 			})
 			return
 		}
+		if !utils.CanModifySystem(system, userID, role) {
+			c.JSON(http.StatusForbidden, gin.H{
+				"error": "Anda tidak memiliki izin menambahkan catatan ke sistem ini.",
+			})
+			return
+		}
 		sysID = request.SystemId
 	}
 
@@ -84,14 +108,21 @@ func CreateGlobalNote(c *gin.Context) {
 		label = "General"
 	}
 
+	var createdByID *uint
+	if userID > 0 {
+		idCopy := userID
+		createdByID = &idCopy
+	}
+
 	note := models.Note{
-		SystemId: sysID,
-		Title:    request.Title,
-		Label:    label,
-		Tags:     strings.TrimSpace(request.Tags),
-		Content:  request.Content,
-		Author:   c.GetString("username"),
-		IsPinned: request.IsPinned,
+		SystemId:    sysID,
+		CreatedByID: createdByID,
+		Title:       request.Title,
+		Label:       label,
+		Tags:        strings.TrimSpace(request.Tags),
+		Content:     request.Content,
+		Author:      username,
+		IsPinned:    request.IsPinned,
 	}
 
 	if err := config.DB.Create(&note).Error; err != nil {
@@ -103,19 +134,22 @@ func CreateGlobalNote(c *gin.Context) {
 	c.JSON(http.StatusCreated, note)
 }
 
-// GetNotesBySystemID godoc
-// @Summary      Get notes by system ID
-// @Description  Get a list of notes associated with a specific system
-// @Tags         notes
-// @Produce      json
-// @Param        id   path      int  true  "System ID"
-// @Success      200  {array}   models.Note
-// @Failure      500  {object}  map[string]string "error: Gagal mengambil catatan"
-// @Router       /api/systems/{id}/notes [get]
+// GetNotesBySystemID retrieves notes for a specific system with visibility check
 func GetNotesBySystemID(c *gin.Context) {
+	userID, _, role := utils.GetAuthContext(c)
 	systemID := c.Param("id")
-	var notes []models.Note
 
+	var system models.System
+	if err := config.DB.First(&system, systemID).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "System tidak ditemukan"})
+		return
+	}
+	if !utils.CanViewSystem(system, userID, role) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Anda tidak memiliki akses ke catatan sistem ini"})
+		return
+	}
+
+	var notes []models.Note
 	query := config.DB.Where("system_id = ?", systemID).Order("is_pinned DESC, created_at DESC")
 	if label := c.Query("label"); label != "" {
 		query = query.Where("label = ?", label)
@@ -129,20 +163,10 @@ func GetNotesBySystemID(c *gin.Context) {
 	c.JSON(http.StatusOK, notes)
 }
 
-// CreateNote godoc
-// @Summary      Create a new note
-// @Description  Create a new note for a system
-// @Tags         notes
-// @Accept       json
-// @Produce      json
-// @Param        id   path      int  true  "System ID"
-// @Param        request body   models.CreateNoteRequest  true  "Note content payload"
-// @Success      201  {object}  models.Note
-// @Failure      400  {object}  map[string]string "error: ID System tidak valid / Invalid request body"
-// @Failure      404  {object}  map[string]string "error: System tidak ditemukan"
-// @Failure      500  {object}  map[string]string "error: Gagal menyimpan ke database"
-// @Router       /api/systems/{id}/notes [post]
+// CreateNote creates a new note attached to a system
 func CreateNote(c *gin.Context) {
+	userID, username, role := utils.GetAuthContext(c)
+
 	systemIDStr := c.Param("id")
 	val, err := strconv.ParseUint(systemIDStr, 10, 32)
 	if err != nil {
@@ -156,6 +180,10 @@ func CreateNote(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{
 			"error": "System tidak ditemukan. Tidak bisa membuat catatan untuk sistem yang tidak ada.",
 		})
+		return
+	}
+	if !utils.CanModifySystem(system, userID, role) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Anda tidak memiliki izin menambahkan catatan ke sistem ini"})
 		return
 	}
 
@@ -173,14 +201,21 @@ func CreateNote(c *gin.Context) {
 		label = "General"
 	}
 
+	var createdByID *uint
+	if userID > 0 {
+		idCopy := userID
+		createdByID = &idCopy
+	}
+
 	note := models.Note{
-		SystemId: &systemID,
-		Title:    request.Title,
-		Label:    label,
-		Tags:     strings.TrimSpace(request.Tags),
-		Content:  request.Content,
-		Author:   c.GetString("username"),
-		IsPinned: request.IsPinned,
+		SystemId:    &systemID,
+		CreatedByID: createdByID,
+		Title:       request.Title,
+		Label:       label,
+		Tags:        strings.TrimSpace(request.Tags),
+		Content:     request.Content,
+		Author:      username,
+		IsPinned:    request.IsPinned,
 	}
 
 	if err := config.DB.Create(&note).Error; err != nil {
@@ -191,25 +226,19 @@ func CreateNote(c *gin.Context) {
 	c.JSON(http.StatusCreated, note)
 }
 
-// UpdateNote updates a note's details by ID
-// @Summary      Update a note
-// @Description  Update details of an existing note record by note ID
-// @Tags         notes
-// @Accept       json
-// @Produce      json
-// @Param        id   path      int  true  "Note ID"
-// @Param        request body   models.UpdateNoteRequest  true  "Note update payload"
-// @Success      200  {object}  models.Note
-// @Failure      400  {object}  map[string]string "error: Invalid request body"
-// @Failure      404  {object}  map[string]string "error: Catatan tidak ditemukan"
-// @Failure      500  {object}  map[string]string "error: Gagal memperbarui catatan di database"
-// @Router       /api/notes/{id} [put]
+// UpdateNote updates a note with ownership verification
 func UpdateNote(c *gin.Context) {
+	userID, _, role := utils.GetAuthContext(c)
+
 	var note models.Note
 	id := c.Param("id")
-
-	if err := config.DB.First(&note, id).Error; err != nil {
+	if err := config.DB.Preload("System").First(&note, id).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Catatan tidak ditemukan"})
+		return
+	}
+
+	if !canModifyNote(note, userID, role) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Anda tidak memiliki izin mengubah catatan ini"})
 		return
 	}
 
@@ -253,6 +282,10 @@ func UpdateNote(c *gin.Context) {
 				c.JSON(http.StatusNotFound, gin.H{"error": "System tidak ditemukan"})
 				return
 			}
+			if !utils.CanModifySystem(system, userID, role) {
+				c.JSON(http.StatusForbidden, gin.H{"error": "Anda tidak memiliki izin memindahkan catatan ke sistem ini"})
+				return
+			}
 			updates["system_id"] = *request.SystemId
 		}
 	}
@@ -268,22 +301,19 @@ func UpdateNote(c *gin.Context) {
 	c.JSON(http.StatusOK, note)
 }
 
-// DeleteNote deletes a note by ID
-// @Summary      Delete a note
-// @Description  Delete a note record from database by note ID
-// @Tags         notes
-// @Produce      json
-// @Param        id   path      int  true  "Note ID"
-// @Success      200  {object}  map[string]string "message: Catatan deleted successfully"
-// @Failure      404  {object}  map[string]string "error: Catatan tidak ditemukan"
-// @Failure      500  {object}  map[string]string "error: Gagal menghapus catatan"
-// @Router       /api/notes/{id} [delete]
+// DeleteNote deletes a note with ownership verification
 func DeleteNote(c *gin.Context) {
+	userID, _, role := utils.GetAuthContext(c)
+
 	var note models.Note
 	id := c.Param("id")
-
-	if err := config.DB.First(&note, id).Error; err != nil {
+	if err := config.DB.Preload("System").First(&note, id).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Catatan tidak ditemukan"})
+		return
+	}
+
+	if !canModifyNote(note, userID, role) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Anda tidak memiliki izin menghapus catatan ini"})
 		return
 	}
 
@@ -297,4 +327,3 @@ func DeleteNote(c *gin.Context) {
 		"id":      id,
 	})
 }
-

@@ -1,3 +1,17 @@
+export type UserRole = 'Administrator' | 'Developer' | 'Intern' | 'Viewer';
+
+export interface User {
+  id: number;
+  username: string;
+  full_name?: string;
+  department?: string;
+  role: UserRole;
+  is_active: boolean;
+  systems_count?: number;
+  created_at: string;
+  updated_at?: string;
+}
+
 export interface ExtraLink {
   label: string;
   url: string;
@@ -21,6 +35,9 @@ export interface System {
   extra_links?: string;
   server_id?: number | null;
   server?: Server | null;
+  created_by_id?: number | null;
+  created_by?: User | null;
+  is_example?: boolean;
   status: string;
   category?: string;
   environment?: string;
@@ -38,6 +55,7 @@ export interface Documentation {
   id: number;
   system_id: number;
   system?: System;
+  created_by_id?: number | null;
   title: string;
   category: string;
   tags?: string;
@@ -53,6 +71,7 @@ export interface Note {
   id: number;
   system_id?: number | null;
   system?: System | null;
+  created_by_id?: number | null;
   title: string;
   label: string;
   tags?: string;

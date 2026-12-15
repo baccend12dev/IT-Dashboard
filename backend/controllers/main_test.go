@@ -9,15 +9,21 @@ import (
 
 // generateTestToken seeds a test user with the specified role and returns a valid JWT token
 func generateTestToken(t *testing.T, role string) string {
+	return generateNamedTestToken(t, "test_"+role, role)
+}
+
+func generateNamedTestToken(t *testing.T, username string, role string) string {
 	hashedPassword, err := utils.HashPassword("testpassword")
 	if err != nil {
 		t.Fatalf("failed to hash password: %v", err)
 	}
 
 	user := models.User{
-		Username: "test_" + role,
+		Username: username,
+		FullName: "Test " + username,
 		Password: hashedPassword,
 		Role:     role,
+		IsActive: true,
 	}
 
 	if err := config.DB.Create(&user).Error; err != nil {

@@ -38,7 +38,9 @@ func TestAuthRegister(t *testing.T) {
 	r := gin.Default()
 	routes.SetupAuthRoutes(r)
 
-	// Case 1: Success registration
+	adminToken := generateTestToken(t, "Administrator")
+
+	// Case 1: Success registration by Administrator
 	payload := models.RegisterRequest{
 		Username: "newuser",
 		Password: "password123",
@@ -47,6 +49,7 @@ func TestAuthRegister(t *testing.T) {
 	bodyBytes, _ := json.Marshal(payload)
 	req, _ := http.NewRequest(http.MethodPost, "/api/auth/register", bytes.NewBuffer(bodyBytes))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+adminToken)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 
@@ -67,10 +70,20 @@ func TestAuthRegister(t *testing.T) {
 	wDup := httptest.NewRecorder()
 	reqDup, _ := http.NewRequest(http.MethodPost, "/api/auth/register", bytes.NewBuffer(bodyBytes))
 	reqDup.Header.Set("Content-Type", "application/json")
+	reqDup.Header.Set("Authorization", "Bearer "+adminToken)
 	r.ServeHTTP(wDup, reqDup)
 
 	if wDup.Code != http.StatusInternalServerError {
 		t.Errorf("Expected status code 500 for duplicate user registration, got %d", wDup.Code)
+	}
+
+	// Case 3: Unauthenticated public registration must be rejected (401)
+	wPub := httptest.NewRecorder()
+	reqPub, _ := http.NewRequest(http.MethodPost, "/api/auth/register", bytes.NewBuffer(bodyBytes))
+	reqPub.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(wPub, reqPub)
+	if wPub.Code != http.StatusUnauthorized {
+		t.Errorf("Expected 401 for public register attempt, got %d", wPub.Code)
 	}
 }
 
@@ -80,7 +93,8 @@ func TestAuthLogin(t *testing.T) {
 	r := gin.Default()
 	routes.SetupAuthRoutes(r)
 
-	// Register a test user first
+	// Register a test user first as Administrator
+	adminToken := generateTestToken(t, "Administrator")
 	regPayload := models.RegisterRequest{
 		Username: "loginuser",
 		Password: "password123",
@@ -89,6 +103,7 @@ func TestAuthLogin(t *testing.T) {
 	regBytes, _ := json.Marshal(regPayload)
 	reqReg, _ := http.NewRequest(http.MethodPost, "/api/auth/register", bytes.NewBuffer(regBytes))
 	reqReg.Header.Set("Content-Type", "application/json")
+	reqReg.Header.Set("Authorization", "Bearer "+adminToken)
 	wReg := httptest.NewRecorder()
 	r.ServeHTTP(wReg, reqReg)
 

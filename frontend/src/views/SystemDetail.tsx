@@ -45,6 +45,7 @@ export const SystemDetail: React.FC = () => {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const isViewer = user?.role === 'Viewer';
+  const isIntern = user?.role === 'Intern';
 
   // Active tab state inside main 8-col pane (defaults to Docs just like Stitch!)
   const [activeTab, setActiveTab] = useState<'docs' | 'notes' | 'features'>('docs');
@@ -392,6 +393,8 @@ export const SystemDetail: React.FC = () => {
   }
 
   const extraLinks = parseExtraLinks(system.extra_links);
+  const isReadOnlyExample = isIntern && Boolean(system.is_example);
+  const canMutate = !isViewer && !isReadOnlyExample;
   const statusClass =
     system.status === 'Active' || system.status === 'Online'
       ? 'badge-success'
@@ -401,6 +404,26 @@ export const SystemDetail: React.FC = () => {
 
   return (
     <div>
+      {isReadOnlyExample && (
+        <div
+          style={{
+            marginBottom: '16px',
+            padding: '12px 16px',
+            borderRadius: 'var(--radius-md)',
+            background: 'var(--accent-soft)',
+            border: '1px solid rgba(0, 55, 176, 0.22)',
+            color: 'var(--accent-on-soft)',
+            fontSize: '13.5px',
+          }}
+        >
+          <strong>Mode Referensi (Read-Only):</strong> Ini adalah sistem contoh lengkap dengan dokumentasi &amp; catatan. Gunakan format ini sebagai panduan saat menginput sistem milikmu sendiri di halaman{' '}
+          <Link to="/dashboard" style={{ textDecoration: 'underline', fontWeight: 600 }}>
+            System Directory
+          </Link>
+          .
+        </div>
+      )}
+
       {/* Stitch System Context Header & Metadata Strip */}
       <div className="detail-context-strip">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '16px' }}>
@@ -419,6 +442,7 @@ export const SystemDetail: React.FC = () => {
                 <span className="badge-dot" />
                 {system.status}
               </span>
+              {system.is_example && <span className="badge badge-info">Template / Contoh</span>}
               {system.category && <span className="badge badge-info">{system.category}</span>}
             </div>
           </div>
@@ -429,7 +453,7 @@ export const SystemDetail: React.FC = () => {
               <span>Open Website</span>
               <ExternalLink size={12} />
             </a>
-            {!isViewer && (
+            {canMutate && (
               <>
                 <button
                   type="button"
@@ -560,7 +584,7 @@ export const SystemDetail: React.FC = () => {
                     </select>
                   )}
                 </div>
-                {!isViewer && (
+                {canMutate && (
                   <button onClick={() => openDocModal()} className="btn btn-cobalt-outline btn-sm">
                     <Plus size={13} /> New Document
                   </button>
@@ -645,7 +669,7 @@ export const SystemDetail: React.FC = () => {
                         >
                           <Download size={12} /> .md
                         </button>
-                        {!isViewer && (
+                        {canMutate && (
                           <>
                             <button
                               type="button"
@@ -674,7 +698,7 @@ export const SystemDetail: React.FC = () => {
                   <div style={{ textAlign: 'center', padding: '56px 16px', color: 'var(--text-muted)' }}>
                     <FileText size={32} style={{ margin: '0 auto 10px', opacity: 0.4 }} />
                     <p style={{ marginBottom: '14px' }}>Belum ada dokumentasi untuk sistem ini.</p>
-                    {!isViewer && (
+                    {canMutate && (
                       <button onClick={() => openDocModal()} className="btn btn-primary btn-sm">
                         <Plus size={14} /> Add First Documentation
                       </button>
@@ -715,7 +739,7 @@ export const SystemDetail: React.FC = () => {
                     ))}
                   </select>
                 </div>
-                {!isViewer && (
+                {canMutate && (
                   <button onClick={() => openNoteModal()} className="btn btn-primary btn-sm">
                     <Plus size={14} /> Add Note
                   </button>
@@ -747,7 +771,7 @@ export const SystemDetail: React.FC = () => {
                               {note.author ? `${note.author} · ` : ''}
                               {new Date(note.created_at).toLocaleString('id-ID')}
                             </span>
-                            {!isViewer && (
+                            {canMutate && (
                               <div style={{ display: 'flex', gap: '4px' }}>
                                 <button
                                   onClick={() => toggleNotePinMutation.mutate(note)}
@@ -790,7 +814,7 @@ export const SystemDetail: React.FC = () => {
             <div style={{ padding: '20px 24px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
                 <h3 style={{ fontSize: '15.5px' }}>Feature Requests &amp; Backlog</h3>
-                {!isViewer && (
+                {canMutate && (
                   <button onClick={() => openFeatureModal()} className="btn btn-primary btn-sm">
                     <Plus size={14} /> Request Feature
                   </button>
@@ -831,7 +855,7 @@ export const SystemDetail: React.FC = () => {
                             Created: {new Date(feat.created_at).toLocaleDateString('id-ID')}
                           </span>
                         </div>
-                        {!isViewer && (
+                        {canMutate && (
                           <div style={{ display: 'flex', gap: '4px' }}>
                             <button onClick={() => openFeatureModal(feat)} className="icon-btn">
                               <Edit2 size={12} />

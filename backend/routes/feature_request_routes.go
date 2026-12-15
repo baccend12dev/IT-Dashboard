@@ -14,7 +14,7 @@ func SetupFeatureRequestRoutes(router *gin.Engine) {
 		featureRequestRoutes.GET("", controllers.GetFeatureRequestsBySystemID)
 
 		writeGroup := featureRequestRoutes.Group("")
-		writeGroup.Use(middleware.RoleMiddleware("Administrator", "Developer"))
+		writeGroup.Use(middleware.RoleMiddleware("Administrator", "Developer", "Intern"))
 		{
 			writeGroup.POST("", controllers.CreateFeatureRequest)
 		}
@@ -28,7 +28,7 @@ func SetupFeatureRequestRoutes(router *gin.Engine) {
 	}
 
 	featureIndividual := router.Group("/api/feature-requests/:id")
-	featureIndividual.Use(middleware.AuthMiddleware(), middleware.RoleMiddleware("Administrator", "Developer"))
+	featureIndividual.Use(middleware.AuthMiddleware(), middleware.RoleMiddleware("Administrator", "Developer", "Intern"))
 	{
 		featureIndividual.PUT("", controllers.UpdateFeatureRequest)
 		featureIndividual.DELETE("", controllers.DeleteFeatureRequest)

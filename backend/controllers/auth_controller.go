@@ -28,7 +28,7 @@ func Register(c *gin.Context) {
 	}
 
 	if !models.IsValidRole(request.Role) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Role tidak valid. Role yang diperbolehkan: 'Administrator', 'Developer', 'Viewer'"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Role tidak valid. Role yang diperbolehkan: 'Administrator', 'Developer', 'Intern', 'Viewer'"})
 		return
 	}
 
@@ -39,10 +39,18 @@ func Register(c *gin.Context) {
 		return
 	}
 
+	isActive := true
+	if request.IsActive != nil {
+		isActive = *request.IsActive
+	}
+
 	user := models.User{
-		Username: request.Username,
-		Password: hashedPassword,
-		Role:     request.Role,
+		Username:   request.Username,
+		FullName:   request.FullName,
+		Department: request.Department,
+		Password:   hashedPassword,
+		Role:       request.Role,
+		IsActive:   isActive,
 	}
 
 	// Save to DB
@@ -81,6 +89,12 @@ func Login(c *gin.Context) {
 	// Verify password
 	if !utils.CheckPasswordHash(request.Password, user.Password) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "Username atau password salah"})
+		return
+	}
+
+	// Reject deactivated accounts
+	if !user.IsActive {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Akun Anda dinonaktifkan. Hubungi Administrator."})
 		return
 	}
 

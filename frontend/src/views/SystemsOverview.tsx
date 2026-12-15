@@ -38,6 +38,8 @@ export const SystemsOverview: React.FC = () => {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const isViewer = user?.role === 'Viewer';
+  const isAdmin = user?.role === 'Administrator';
+  const isIntern = user?.role === 'Intern';
 
   // View & Filter state (Stitch defaults to high-density Table view, with Cards toggle!)
   const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
@@ -64,6 +66,7 @@ export const SystemsOverview: React.FC = () => {
   const [environment, setEnvironment] = useState('Production');
   const [owner, setOwner] = useState('');
   const [isPinned, setIsPinned] = useState(false);
+  const [isExample, setIsExample] = useState(false);
   const [description, setDescription] = useState('');
   const [error, setError] = useState<string | null>(null);
 
@@ -160,6 +163,7 @@ export const SystemsOverview: React.FC = () => {
     setEnvironment('Production');
     setOwner('');
     setIsPinned(false);
+    setIsExample(false);
     setDescription('');
     setError(null);
     setIsModalOpen(true);
@@ -177,6 +181,7 @@ export const SystemsOverview: React.FC = () => {
     setEnvironment(system.environment || 'Production');
     setOwner(system.owner || '');
     setIsPinned(Boolean(system.is_pinned));
+    setIsExample(Boolean(system.is_example));
     setDescription(system.description || '');
     setError(null);
     setIsModalOpen(true);
@@ -217,6 +222,7 @@ export const SystemsOverview: React.FC = () => {
       environment,
       owner: owner.trim(),
       is_pinned: isPinned,
+      ...(isAdmin ? { is_example: isExample } : {}),
       description: description.trim(),
     };
 
@@ -309,11 +315,21 @@ export const SystemsOverview: React.FC = () => {
                 >
                   {sys.name}
                 </Link>
+                {sys.is_example && (
+                  <span className="badge badge-info" style={{ fontSize: '10.5px' }}>
+                    Template / Contoh
+                  </span>
+                )}
                 {sys.environment && <span className="tag-pill">{sys.environment}</span>}
               </div>
               <p style={{ fontSize: '12.5px', color: 'var(--text-secondary)', lineHeight: 1.45, maxWidth: '340px' }}>
                 {sys.description || 'No description provided.'}
               </p>
+              {!isIntern && sys.created_by && (
+                <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                  Input oleh: <strong>{sys.created_by.full_name || sys.created_by.username}</strong> ({sys.created_by.role})
+                </span>
+              )}
             </div>
           );
         },
@@ -404,6 +420,7 @@ export const SystemsOverview: React.FC = () => {
         header: 'Actions',
         cell: ({ row }) => {
           const system = row.original;
+          const canMutateRow = !isViewer && !(isIntern && Boolean(system.is_example));
           return (
             <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end', alignItems: 'center' }}>
               <Link
@@ -411,9 +428,9 @@ export const SystemsOverview: React.FC = () => {
                 params={{ systemId: String(system.id) }}
                 className="btn btn-cobalt-outline btn-sm"
               >
-                View Docs &amp; Notes
+                {isIntern && system.is_example ? 'Lihat Contoh' : 'View Docs & Notes'}
               </Link>
-              {!isViewer && (
+              {canMutateRow && (
                 <>
                   <button
                     type="button"
@@ -442,7 +459,7 @@ export const SystemsOverview: React.FC = () => {
         },
       },
     ],
-    [servers, isViewer, copiedId]
+    [servers, isViewer, isIntern, copiedId]
   );
 
   if (isLoadingSystems || isLoadingServers) {
@@ -508,6 +525,32 @@ export const SystemsOverview: React.FC = () => {
       </div>
 
       {/* Compact Summary Stats */}
+      {isIntern && (
+        <div
+          style={{
+            marginBottom: '16px',
+            padding: '14px 18px',
+            borderRadius: 'var(--radius-lg)',
+            background: 'var(--accent-soft)',
+            border: '1px solid rgba(0, 55, 176, 0.22)',
+            color: 'var(--accent-on-soft)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '12px',
+          }}
+        >
+          <div style={{ fontSize: '13.5px', lineHeight: 1.5 }}>
+            <strong>Halo {user?.full_name || user?.username} (Intern / PKL)!</strong> Di halaman ini kamu hanya melihat sistem yang kamu input sendiri dan sistem berlabel{' '}
+            <strong>Template / Contoh</strong> (Read-Only) sebagai panduan penulisan dokumentasi. Kamu juga dapat membuka menu <strong>Servers</strong> untuk melihat spesifikasi server yang tersedia.
+          </div>
+          <button onClick={openCreateModal} className="btn btn-primary btn-sm">
+            <Plus size={14} /> Input Sistem Baru
+          </button>
+        </div>
+      )}
+
       <div className="stats-grid">
         <div className="stat-card">
           <div>
@@ -670,7 +713,7 @@ export const SystemsOverview: React.FC = () => {
                       ))}
                     </div>
                   </div>
-                  {!isViewer && (
+                  {!isViewer && !(isIntern && Boolean(sys.is_example)) && (
                     <button
                       type="button"
                       onClick={() => togglePinMutation.mutate(sys)}
@@ -739,28 +782,28 @@ export const SystemsOverview: React.FC = () => {
                   </div>
 
                   <div style={{ display: 'flex', gap: '5px' }}>
-                    <Link
-                      to="/dashboard/systems/$systemId"
-                      params={{ systemId: String(sys.id) }}
-                      className="btn btn-cobalt-outline btn-sm"
-                    >
-                      View Docs
-                    </Link>
-                    {!isViewer && (
-                      <>
-                        <button onClick={() => openEditModal(sys)} className="icon-btn" title="Edit">
-                          <Edit2 size={13} />
-                        </button>
-                        <button
-                          onClick={() => handleDelete(sys.id, sys.name)}
-                          className="icon-btn"
-                          style={{ color: 'var(--danger)' }}
-                          title="Delete"
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      </>
-                    )}
+                      <Link
+                        to="/dashboard/systems/$systemId"
+                        params={{ systemId: String(sys.id) }}
+                        className="btn btn-cobalt-outline btn-sm"
+                      >
+                        {isIntern && sys.is_example ? 'Lihat Contoh' : 'View Docs'}
+                      </Link>
+                      {!isViewer && !(isIntern && Boolean(sys.is_example)) && (
+                        <>
+                          <button onClick={() => openEditModal(sys)} className="icon-btn" title="Edit">
+                            <Edit2 size={13} />
+                          </button>
+                          <button
+                            onClick={() => handleDelete(sys.id, sys.name)}
+                            className="icon-btn"
+                            style={{ color: 'var(--danger)' }}
+                            title="Delete"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </>
+                      )}
                   </div>
                 </div>
               </div>
@@ -942,11 +985,19 @@ export const SystemsOverview: React.FC = () => {
                   />
                 </div>
 
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13px', color: 'var(--text-secondary)' }}>
-                  <input type="checkbox" checked={isPinned} onChange={(e) => setIsPinned(e.target.checked)} style={{ accentColor: 'var(--accent)' }} />
-                  <Pin size={13} style={{ color: 'var(--warning)' }} />
-                  Pin system to top of directory
-                </label>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13px', color: 'var(--text-secondary)' }}>
+                    <input type="checkbox" checked={isPinned} onChange={(e) => setIsPinned(e.target.checked)} style={{ accentColor: 'var(--accent)' }} />
+                    <Pin size={13} style={{ color: 'var(--warning)' }} />
+                    Pin system to top of directory
+                  </label>
+                  {isAdmin && (
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13px', color: 'var(--accent-on-soft)' }}>
+                      <input type="checkbox" checked={isExample} onChange={(e) => setIsExample(e.target.checked)} style={{ accentColor: 'var(--accent)' }} />
+                      Jadikan Sistem Contoh / Template (terlihat Read-Only oleh semua akun Intern / PKL)
+                    </label>
+                  )}
+                </div>
               </div>
               <div className="modal-footer">
                 <button type="button" className="btn btn-secondary" onClick={closeModal}>

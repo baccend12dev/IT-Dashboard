@@ -4,7 +4,10 @@ import { api } from '../services/api';
 export interface User {
   id: number;
   username: string;
-  role: 'Administrator' | 'Developer' | 'Viewer';
+  full_name?: string;
+  department?: string;
+  role: 'Administrator' | 'Developer' | 'Intern' | 'Viewer';
+  is_active?: boolean;
   created_at: string;
   updated_at: string;
 }

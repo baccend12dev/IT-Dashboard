@@ -3,6 +3,7 @@ package controllers
 import (
 	"backend/config"
 	"backend/models"
+	"backend/utils"
 	"net/http"
 	"strconv"
 	"strings"
@@ -10,19 +11,21 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// GetAllDocumentations retrieves all documentation entries across all systems with optional filters
-// @Summary      Get all documentations
-// @Description  Get all documentations across systems with optional search, category, and system_id filters
-// @Tags         documentations
-// @Produce      json
-// @Param        search     query     string  false  "Search keyword"
-// @Param        category   query     string  false  "Filter by category"
-// @Param        system_id  query     int     false  "Filter by system ID"
-// @Success      200  {array}   models.Documentation
-// @Router       /api/documentations [get]
+// GetAllDocumentations retrieves documentation entries across visible systems
 func GetAllDocumentations(c *gin.Context) {
+	userID, _, role := utils.GetAuthContext(c)
+
 	var docs []models.Documentation
 	query := config.DB.Preload("System").Order("is_pinned DESC, updated_at DESC")
+
+	if utils.IsIntern(role) {
+		visibleIDs := utils.VisibleSystemIDs(config.DB, userID)
+		if len(visibleIDs) == 0 {
+			c.JSON(http.StatusOK, []models.Documentation{})
+			return
+		}
+		query = query.Where("system_id IN ?", visibleIDs)
+	}
 
 	if systemID := c.Query("system_id"); systemID != "" {
 		query = query.Where("system_id = ?", systemID)
@@ -43,18 +46,21 @@ func GetAllDocumentations(c *gin.Context) {
 	c.JSON(http.StatusOK, docs)
 }
 
-// GetDocumentationsBySystemID retrieves all documentation entries for a specific system (with optional category/search filter)
-// @Summary      Get system documentations
-// @Description  Get a list of documentations associated with a system ID, optionally filtered by category
-// @Tags         documentations
-// @Produce      json
-// @Param        id        path      int     true   "System ID"
-// @Param        category  query     string  false  "Optional category filter"
-// @Success      200  {array}   models.Documentation
-// @Failure      500  {object}  map[string]string "error: Gagal mengambil data dokumentasi"
-// @Router       /api/systems/{id}/documentations [get]
+// GetDocumentationsBySystemID retrieves all documentation entries for a specific system
 func GetDocumentationsBySystemID(c *gin.Context) {
+	userID, _, role := utils.GetAuthContext(c)
 	systemID := c.Param("id")
+
+	var system models.System
+	if err := config.DB.First(&system, systemID).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "System tidak ditemukan"})
+		return
+	}
+	if !utils.CanViewSystem(system, userID, role) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Anda tidak memiliki akses ke dokumentasi sistem ini"})
+		return
+	}
+
 	categoryQuery := c.Query("category")
 	searchQuery := strings.TrimSpace(c.Query("search"))
 	var docs []models.Documentation
@@ -77,15 +83,9 @@ func GetDocumentationsBySystemID(c *gin.Context) {
 }
 
 // GetDocumentationByID retrieves a single documentation record by ID
-// @Summary      Get documentation by ID
-// @Description  Get details of a single documentation entry by ID
-// @Tags         documentations
-// @Produce      json
-// @Param        id   path      int  true  "Documentation ID"
-// @Success      200  {object}  models.Documentation
-// @Failure      404  {object}  map[string]string "error: Dokumentasi tidak ditemukan"
-// @Router       /api/documentations/{id} [get]
 func GetDocumentationByID(c *gin.Context) {
+	userID, _, role := utils.GetAuthContext(c)
+
 	var doc models.Documentation
 	id := c.Param("id")
 
@@ -94,23 +94,18 @@ func GetDocumentationByID(c *gin.Context) {
 		return
 	}
 
+	if doc.System != nil && !utils.CanViewSystem(*doc.System, userID, role) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Anda tidak memiliki akses ke dokumentasi ini"})
+		return
+	}
+
 	c.JSON(http.StatusOK, doc)
 }
 
 // CreateDocumentation creates a new documentation entry for a system
-// @Summary      Create documentation
-// @Description  Create a new documentation entry for a system
-// @Tags         documentations
-// @Accept       json
-// @Produce      json
-// @Param        id   path      int  true  "System ID"
-// @Param        request body   models.CreateDocumentationRequest  true  "Documentation payload"
-// @Success      201  {object}  models.Documentation
-// @Failure      400  {object}  map[string]string "error: ID System tidak valid / Invalid payload / Kategori tidak valid"
-// @Failure      404  {object}  map[string]string "error: System tidak ditemukan"
-// @Failure      500  {object}  map[string]string "error: Gagal menyimpan ke database"
-// @Router       /api/systems/{id}/documentations [post]
 func CreateDocumentation(c *gin.Context) {
+	userID, username, role := utils.GetAuthContext(c)
+
 	systemIDStr := c.Param("id")
 	val, err := strconv.ParseUint(systemIDStr, 10, 32)
 	if err != nil {
@@ -119,7 +114,6 @@ func CreateDocumentation(c *gin.Context) {
 	}
 	systemID := uint(val)
 
-	// 1. Verify System exists
 	var system models.System
 	if err := config.DB.First(&system, systemID).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{
@@ -128,7 +122,11 @@ func CreateDocumentation(c *gin.Context) {
 		return
 	}
 
-	// 2. Bind JSON
+	if !utils.CanModifySystem(system, userID, role) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Anda tidak memiliki izin menambah dokumentasi pada sistem ini"})
+		return
+	}
+
 	var request models.CreateDocumentationRequest
 	if err := c.ShouldBindJSON(&request); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{
@@ -138,7 +136,6 @@ func CreateDocumentation(c *gin.Context) {
 		return
 	}
 
-	// 3. Validate Category (non-empty, max 100 chars)
 	trimmedCategory := strings.TrimSpace(request.Category)
 	if !models.IsValidDocumentationCategory(trimmedCategory) {
 		c.JSON(http.StatusBadRequest, gin.H{
@@ -147,20 +144,24 @@ func CreateDocumentation(c *gin.Context) {
 		return
 	}
 
-	username := c.GetString("username")
-
-	doc := models.Documentation{
-		SystemId:  systemID,
-		Title:     request.Title,
-		Category:  trimmedCategory,
-		Tags:      strings.TrimSpace(request.Tags),
-		Content:   request.Content,
-		Author:    username,
-		UpdatedBy: username,
-		IsPinned:  request.IsPinned,
+	var createdByID *uint
+	if userID > 0 {
+		idCopy := userID
+		createdByID = &idCopy
 	}
 
-	// 4. Save to database
+	doc := models.Documentation{
+		SystemId:    systemID,
+		CreatedByID: createdByID,
+		Title:       request.Title,
+		Category:    trimmedCategory,
+		Tags:        strings.TrimSpace(request.Tags),
+		Content:     request.Content,
+		Author:      username,
+		UpdatedBy:   username,
+		IsPinned:    request.IsPinned,
+	}
+
 	if err := config.DB.Create(&doc).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal menyimpan ke database"})
 		return
@@ -171,24 +172,18 @@ func CreateDocumentation(c *gin.Context) {
 }
 
 // UpdateDocumentation updates a documentation entry
-// @Summary      Update documentation
-// @Description  Update details of an existing documentation entry by ID
-// @Tags         documentations
-// @Accept       json
-// @Produce      json
-// @Param        id   path      int  true  "Documentation ID"
-// @Param        request body   models.UpdateDocumentationRequest  true  "Documentation update fields"
-// @Success      200  {object}  models.Documentation
-// @Failure      400  {object}  map[string]string "error: Invalid payload / Kategori tidak valid"
-// @Failure      404  {object}  map[string]string "error: Dokumentasi tidak ditemukan"
-// @Failure      500  {object}  map[string]string "error: Gagal memperbarui database"
-// @Router       /api/documentations/{id} [put]
 func UpdateDocumentation(c *gin.Context) {
+	userID, username, role := utils.GetAuthContext(c)
+
 	var doc models.Documentation
 	id := c.Param("id")
-
-	if err := config.DB.First(&doc, id).Error; err != nil {
+	if err := config.DB.Preload("System").First(&doc, id).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Dokumentasi tidak ditemukan"})
+		return
+	}
+
+	if doc.System != nil && !utils.CanModifySystem(*doc.System, userID, role) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Anda tidak memiliki izin mengubah dokumentasi ini"})
 		return
 	}
 
@@ -221,7 +216,7 @@ func UpdateDocumentation(c *gin.Context) {
 	if request.IsPinned != nil {
 		updates["is_pinned"] = *request.IsPinned
 	}
-	if username := c.GetString("username"); username != "" {
+	if username != "" {
 		updates["updated_by"] = username
 	}
 
@@ -237,21 +232,18 @@ func UpdateDocumentation(c *gin.Context) {
 }
 
 // DeleteDocumentation deletes a documentation entry
-// @Summary      Delete documentation
-// @Description  Delete a documentation entry from database by ID
-// @Tags         documentations
-// @Produce      json
-// @Param        id   path      int  true  "Documentation ID"
-// @Success      200  {object}  map[string]string "message: Dokumentasi deleted successfully"
-// @Failure      404  {object}  map[string]string "error: Dokumentasi tidak ditemukan"
-// @Failure      500  {object}  map[string]string "error: Gagal menghapus dokumentasi"
-// @Router       /api/documentations/{id} [delete]
 func DeleteDocumentation(c *gin.Context) {
+	userID, _, role := utils.GetAuthContext(c)
+
 	var doc models.Documentation
 	id := c.Param("id")
-
-	if err := config.DB.First(&doc, id).Error; err != nil {
+	if err := config.DB.Preload("System").First(&doc, id).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Dokumentasi tidak ditemukan"})
+		return
+	}
+
+	if doc.System != nil && !utils.CanModifySystem(*doc.System, userID, role) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Anda tidak memiliki izin menghapus dokumentasi ini"})
 		return
 	}
 

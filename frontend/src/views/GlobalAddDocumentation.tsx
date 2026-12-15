@@ -12,6 +12,7 @@ export const GlobalAddDocumentation: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const isViewer = user?.role === 'Viewer';
+  const isIntern = user?.role === 'Intern';
 
   const [selectedSystemId, setSelectedSystemId] = useState('');
   const [title, setTitle] = useState('');
@@ -28,6 +29,7 @@ export const GlobalAddDocumentation: React.FC = () => {
       return response.data || [];
     },
   });
+  const editableSystems = isIntern ? systems.filter((s) => !s.is_example) : systems;
 
   const createDocMutation = useMutation({
     mutationFn: async (payload: { systemId: number; title: string; category: string; tags: string; content: string; is_pinned: boolean }) => {
@@ -122,12 +124,12 @@ export const GlobalAddDocumentation: React.FC = () => {
               className="form-select"
               value={selectedSystemId}
               onChange={(e) => setSelectedSystemId(e.target.value)}
-              disabled={isViewer || systems.length === 0}
+              disabled={isViewer || editableSystems.length === 0}
             >
               <option value="" disabled>
                 -- Pick a system --
               </option>
-              {systems.map((sys) => (
+              {editableSystems.map((sys) => (
                 <option key={sys.id} value={sys.id}>
                   {sys.name}
                 </option>
@@ -205,7 +207,7 @@ export const GlobalAddDocumentation: React.FC = () => {
           <button type="button" className="btn btn-secondary" onClick={() => navigate({ to: '/dashboard/documentations' })}>
             Cancel
           </button>
-          <button type="submit" className="btn btn-primary" disabled={isViewer || createDocMutation.isPending || systems.length === 0}>
+          <button type="submit" className="btn btn-primary" disabled={isViewer || createDocMutation.isPending || editableSystems.length === 0}>
             <Save size={16} />
             <span>{createDocMutation.isPending ? 'Publishing...' : 'Publish Document'}</span>
           </button>

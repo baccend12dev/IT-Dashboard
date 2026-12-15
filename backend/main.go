@@ -4,7 +4,6 @@ import (
 	"backend/config"
 	"backend/models"
 	"backend/routes"
-	"backend/utils"
 	"os"
 
 	_ "backend/docs"
@@ -53,20 +52,8 @@ func main() {
 	config.DB.AutoMigrate(&models.Documentation{})
 	config.DB.AutoMigrate(&models.User{})
 
-	// Seed default Administrator user if DB is empty
-	var userCount int64
-	config.DB.Model(&models.User{}).Count(&userCount)
-	if userCount == 0 {
-		hashedPassword, err := utils.HashPassword("admin123")
-		if err == nil {
-			adminUser := models.User{
-				Username: "admin",
-				Password: hashedPassword,
-				Role:     "Administrator",
-			}
-			config.DB.Create(&adminUser)
-		}
-	}
+	// Seed default Administrator user and complete Example/Template System (idempotent)
+	config.SeedInitialData()
 
 	r := gin.Default()
 
@@ -83,6 +70,7 @@ func main() {
 	})
 
 	routes.SetupAuthRoutes(r)
+	routes.SetupUserRoutes(r)
 	routes.SetupSystemRoutes(r)
 	routes.SetupServerRoutes(r)
 	routes.SetupNoteRoutes(r)

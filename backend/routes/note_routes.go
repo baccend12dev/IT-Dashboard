@@ -14,7 +14,7 @@ func SetupNoteRoutes(router *gin.Engine) {
 		noteRoutes.GET("", controllers.GetNotesBySystemID)
 
 		writeGroup := noteRoutes.Group("")
-		writeGroup.Use(middleware.RoleMiddleware("Administrator", "Developer"))
+		writeGroup.Use(middleware.RoleMiddleware("Administrator", "Developer", "Intern"))
 		{
 			writeGroup.POST("", controllers.CreateNote)
 		}
@@ -27,14 +27,14 @@ func SetupNoteRoutes(router *gin.Engine) {
 		globalNotes.GET("", controllers.GetAllNotes)
 
 		writeGlobal := globalNotes.Group("")
-		writeGlobal.Use(middleware.RoleMiddleware("Administrator", "Developer"))
+		writeGlobal.Use(middleware.RoleMiddleware("Administrator", "Developer", "Intern"))
 		{
 			writeGlobal.POST("", controllers.CreateGlobalNote)
 		}
 	}
 
 	noteIndividual := router.Group("/api/notes/:id")
-	noteIndividual.Use(middleware.AuthMiddleware(), middleware.RoleMiddleware("Administrator", "Developer"))
+	noteIndividual.Use(middleware.AuthMiddleware(), middleware.RoleMiddleware("Administrator", "Developer", "Intern"))
 	{
 		noteIndividual.PUT("", controllers.UpdateNote)
 		noteIndividual.DELETE("", controllers.DeleteNote)

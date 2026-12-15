@@ -28,6 +28,7 @@ export const AllNotes: React.FC = () => {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const isViewer = user?.role === 'Viewer';
+  const isIntern = user?.role === 'Intern';
 
   // Filters
   const [search, setSearch] = useState('');
@@ -60,6 +61,10 @@ export const AllNotes: React.FC = () => {
       return response.data || [];
     },
   });
+
+  const editableSystems = useMemo(() => {
+    return isIntern ? systems.filter((s) => !s.is_example) : systems;
+  }, [systems, isIntern]);
 
   const filteredNotes = useMemo(() => {
     return notes.filter((n) => {
@@ -287,7 +292,7 @@ export const AllNotes: React.FC = () => {
                   </div>
                 </div>
 
-                {!isViewer && (
+                {!isViewer && !(isIntern && Boolean(note.system?.is_example)) && (
                   <div style={{ display: 'flex', gap: '4px', flexShrink: 0 }}>
                     <button
                       onClick={() => togglePinMutation.mutate(note)}
@@ -384,7 +389,7 @@ export const AllNotes: React.FC = () => {
                     <label className="form-label">Attach to Website (Opsional)</label>
                     <select className="form-select" value={systemId} onChange={(e) => setSystemId(e.target.value)}>
                       <option value="">-- General / Standalone Note --</option>
-                      {systems.map((s) => (
+                      {editableSystems.map((s) => (
                         <option key={s.id} value={s.id}>
                           {s.name}
                         </option>

@@ -24,7 +24,7 @@ Hal-hal teknis yang ditemukan saat peninjauan kode dan sebaiknya diperbaiki lebi
 - [x] **Fix rendering Markdown**: Konten dokumentasi di `SystemDetail.tsx` saat ini hanya menampilkan teks mentah (`plain text`), belum dirender sebagai Markdown.
 - [x] **Perpanjang kolom `description` pada tabel `systems`**: Saat ini masih `varchar(255)` sehingga deskripsi panjang berisiko terpotong (sebaiknya diubah menjadi `text`).
 - [x] **Izinkan sistem tanpa server wajib (`server_id` opsional)**: Agar web yang di-host di layanan SaaS/Cloud (Vercel, Netlify, Cloudflare, dll.) tetap bisa dicatat tanpa harus membuat dummy server.
-- [ ] **Proteksi endpoint `/api/auth/register`**: Saat ini endpoint register terbuka untuk publik dan mengizinkan siapa saja membuat akun dengan role `Administrator`. Sebaiknya dibatasi khusus `Administrator` (atau dipindah ke modul User Management).
+- [x] **Proteksi endpoint `/api/auth/register`**: Dibatasi khusus `Administrator` dan dilengkapi modul User Management `/api/users`.
 
 ---
 
@@ -90,8 +90,9 @@ Fitur pelengkap agar dokumentasi teknis semakin rapi dan mudah ditelusuri oleh t
 Fitur lanjutan jika dashboard dipakai oleh tim yang lebih besar atau di lingkungan produksi.
 
 ### 8. User Management & Keamanan
-- [ ] **Halaman User Management (Khusus Administrator)**: Tambah user baru, edit role (`Administrator`, `Developer`, `Viewer`), nonaktifkan user, dan reset password.
-- [ ] **Halaman Profile & Ganti Password**: User bisa mengubah password miliknya sendiri.
+- [x] **Halaman User Management (Khusus Administrator)**: Tambah user baru (`Administrator`, `Developer`, `Intern / PKL`, `Viewer`), edit role & department/batch PKL, nonaktifkan/aktifkan akun, dan reset password.
+- [x] **Isolasi Data Role `Intern / PKL` + Sistem Contoh**: Anak magang hanya melihat sistem yang diinput oleh akunnya sendiri + 1 Sistem Contoh (`is_example = true`, Read-Only) lengkap dengan 5 dokumentasi & catatan, serta akses Read-Only ke daftar Servers.
+- [x] **Ganti Password Akun Sendiri**: User dapat mengubah password miliknya sendiri langsung dari top bar.
 - [ ] **Audit Log**: Mencatat log aktivitas penting (create/update/delete sistem, server, dan dokumen).
 
 ### 9. Monitoring Ringan & Utilitas

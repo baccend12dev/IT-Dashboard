@@ -331,24 +331,24 @@ a:hover {
   max-width: 1440px;
   height: 100%;
   margin: 0 auto;
-  padding: 0 24px;
+  padding: 0 20px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
 }
 
 .topbar-left {
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 16px;
   min-width: 0;
 }
 
 .brand-link {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   color: var(--text-primary);
   flex-shrink: 0;
 }
@@ -356,8 +356,8 @@ a:hover {
   color: var(--text-primary);
 }
 .brand-mark {
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   border-radius: var(--radius-md);
   background: var(--accent);
   color: #ffffff;
@@ -368,7 +368,7 @@ a:hover {
 }
 .brand-name {
   font-family: var(--font-headline);
-  font-size: 15.5px;
+  font-size: 15px;
   font-weight: 700;
   letter-spacing: -0.015em;
   color: var(--text-primary);
@@ -378,15 +378,20 @@ a:hover {
 .topnav {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.topnav::-webkit-scrollbar {
+  display: none;
 }
 .topnav-item {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 11px;
+  padding: 6px 10px;
   border-radius: var(--radius-sm);
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 500;
   color: var(--text-secondary);
   transition: background-color var(--transition-fast), color var(--transition-fast);
@@ -397,7 +402,7 @@ a:hover {
   color: var(--text-primary);
 }
 .topnav-item.active {
-  background: rgba(220, 225, 255, 0.7);
+  background: rgba(220, 225, 255, 0.75);
   color: var(--accent-on-soft);
   font-weight: 600;
 }
@@ -405,31 +410,112 @@ a:hover {
 .topbar-right {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-shrink: 0;
 }
 
-.user-chip {
+/* Compact Avatar Dropdown Menu (Modern SaaS Best Practice) */
+.user-menu-wrapper {
+  position: relative;
+}
+.user-avatar-btn {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 10px 4px 5px;
+  gap: 6px;
+  padding: 3px 8px 3px 3px;
   border-radius: 9999px;
-  background: var(--bg-primary);
+  background: var(--bg-secondary);
   border: 1px solid var(--border);
-  font-size: 12.5px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: border-color var(--transition-fast), background-color var(--transition-fast);
+}
+.user-avatar-btn:hover,
+.user-avatar-btn.open {
+  border-color: var(--accent);
+  background: var(--bg-primary);
+  color: var(--text-primary);
 }
 .user-avatar-sm {
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   background: var(--accent);
   color: #ffffff;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.user-dropdown {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 248px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 12px 32px rgba(26, 27, 35, 0.14);
+  z-index: 100;
+  overflow: hidden;
+  animation: modalFadeIn 0.12s ease-out;
+}
+.user-dropdown-header {
+  padding: 14px 16px;
+  background: var(--bg-primary);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.user-dropdown-name {
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--text-primary);
+  line-height: 1.3;
+}
+.user-dropdown-handle {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+.user-dropdown-section {
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.user-dropdown-divider {
+  height: 1px;
+  background: var(--border-subtle);
+}
+.user-dropdown-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: none;
+  background: transparent;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-family);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+.user-dropdown-item:hover {
+  background: var(--bg-primary);
+  color: var(--accent);
+}
+.user-dropdown-item.danger {
+  color: var(--danger);
+}
+.user-dropdown-item.danger:hover {
+  background: rgba(255, 218, 214, 0.55);
+  color: var(--danger-text);
 }
 
 .workspace-main {
@@ -1392,16 +1478,16 @@ a:hover {
 .search-trigger {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  padding: 6px 12px;
+  gap: 8px;
+  padding: 6px 10px;
   background: var(--bg-primary);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   color: var(--text-secondary);
-  font-size: 13px;
+  font-size: 12.5px;
   font-family: var(--font-family);
   cursor: pointer;
-  min-width: 240px;
+  min-width: 175px;
   justify-content: space-between;
   transition: all var(--transition-fast);
 }

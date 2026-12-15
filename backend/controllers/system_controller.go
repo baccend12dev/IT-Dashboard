@@ -3,6 +3,7 @@ package controllers
 import (
 	"backend/config"
 	"backend/models"
+	"backend/utils"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -46,35 +47,39 @@ func populateSystemCounts(systems []models.System) {
 	}
 }
 
-// GetSystems godoc
-// @Summary      Get all systems
-// @Description  Get a list of all systems with preloaded server and resource counts
-// @Tags         systems
-// @Produce      json
-// @Success      200  {array}   models.System
-// @Router       /api/systems [get]
+// GetSystems retrieves systems scoped by role (Intern sees only own systems + example templates)
 func GetSystems(c *gin.Context) {
+	userID, _, role := utils.GetAuthContext(c)
+
 	var systems []models.System
-	config.DB.Preload("Server").Order("is_pinned DESC, updated_at DESC").Find(&systems)
+	query := config.DB.Preload("Server").Preload("CreatedBy")
+	query = utils.ApplySystemReadScope(query, userID, role)
+
+	if utils.IsIntern(role) {
+		query = query.Order("is_example ASC, is_pinned DESC, updated_at DESC")
+	} else {
+		query = query.Order("is_pinned DESC, updated_at DESC")
+	}
+
+	query.Find(&systems)
 	populateSystemCounts(systems)
 
 	c.JSON(http.StatusOK, systems)
 }
 
-// GetSystemByID godoc
-// @Summary      Get system by ID
-// @Description  Get detailed information of a system including server
-// @Tags         systems
-// @Produce      json
-// @Param        id   path      int  true  "System ID"
-// @Success      200  {object}  models.System
-// @Failure      404  {object}  map[string]string "error: Id not found"
-// @Router       /api/systems/{id} [get]
+// GetSystemByID retrieves a single system with ownership verification for Intern
 func GetSystemByID(c *gin.Context) {
+	userID, _, role := utils.GetAuthContext(c)
+
 	var system models.System
 	id := c.Param("id")
-	if err := config.DB.Preload("Server").First(&system, id).Error; err != nil {
+	if err := config.DB.Preload("Server").Preload("CreatedBy").First(&system, id).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Id not found"})
+		return
+	}
+
+	if !utils.CanViewSystem(system, userID, role) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Anda tidak memiliki akses untuk melihat sistem ini"})
 		return
 	}
 
@@ -85,21 +90,11 @@ func GetSystemByID(c *gin.Context) {
 	c.JSON(http.StatusOK, system)
 }
 
-// CreateSystem godoc
-// @Summary      Create a new system
-// @Description  Create a new system database entry by providing system fields
-// @Tags         systems
-// @Accept       json
-// @Produce      json
-// @Param        request body   models.CreateSystemRequest  true  "System creation payload"
-// @Success      201  {object}  models.System
-// @Failure      400  {object}  map[string]string "error: Invalid request body"
-// @Failure      404  {object}  map[string]string "error: Server not found"
-// @Failure      500  {object}  map[string]string "error: Failed to create system"
-// @Router       /api/systems [post]
+// CreateSystem creates a new system and stamps created_by_id
 func CreateSystem(c *gin.Context) {
-	var request models.CreateSystemRequest
+	userID, _, role := utils.GetAuthContext(c)
 
+	var request models.CreateSystemRequest
 	if err := c.ShouldBindJSON(&request); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"error":   "Invalid request body",
@@ -126,12 +121,25 @@ func CreateSystem(c *gin.Context) {
 		env = "Production"
 	}
 
+	isExample := false
+	if utils.IsAdmin(role) && request.IsExample != nil {
+		isExample = *request.IsExample
+	}
+
+	var createdByID *uint
+	if userID > 0 {
+		idCopy := userID
+		createdByID = &idCopy
+	}
+
 	system := models.System{
 		Name:        request.Name,
 		Type:        request.Type,
 		Links:       request.Links,
 		ExtraLinks:  request.ExtraLinks,
 		ServerId:    serverID,
+		CreatedByID: createdByID,
+		IsExample:   isExample,
 		Status:      request.Status,
 		Category:    request.Category,
 		Environment: env,
@@ -148,32 +156,26 @@ func CreateSystem(c *gin.Context) {
 		return
 	}
 
-	config.DB.Preload("Server").First(&system, system.ID)
+	config.DB.Preload("Server").Preload("CreatedBy").First(&system, system.ID)
 	c.JSON(http.StatusCreated, gin.H{
 		"message": "System created successfully",
 		"system":  system,
 	})
 }
 
-// UpdateSystem godoc
-// @Summary      Update a system
-// @Description  Update details of an existing system by ID
-// @Tags         systems
-// @Accept       json
-// @Produce      json
-// @Param        id   path      int  true  "System ID"
-// @Param        request body   models.UpdateSystemRequest  true  "Fields to update"
-// @Success      200  {object}  models.System
-// @Failure      400  {object}  map[string]string "error: Bad request"
-// @Failure      404  {object}  map[string]string "error: Id not found"
-// @Failure      500  {object}  map[string]string "error: Failed to update database"
-// @Router       /api/systems/{id} [put]
+// UpdateSystem updates a system with ownership check for Intern
 func UpdateSystem(c *gin.Context) {
+	userID, _, role := utils.GetAuthContext(c)
+
 	var system models.System
 	id := c.Param("id")
-
 	if err := config.DB.First(&system, id).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Id not found"})
+		return
+	}
+
+	if !utils.CanModifySystem(system, userID, role) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Anda tidak memiliki akses untuk mengubah sistem ini"})
 		return
 	}
 
@@ -210,6 +212,9 @@ func UpdateSystem(c *gin.Context) {
 			updates["server_id"] = *request.ServerId
 		}
 	}
+	if utils.IsAdmin(role) && request.IsExample != nil {
+		updates["is_example"] = *request.IsExample
+	}
 	if request.Status != nil {
 		updates["status"] = *request.Status
 	}
@@ -236,26 +241,23 @@ func UpdateSystem(c *gin.Context) {
 		}
 	}
 
-	config.DB.Preload("Server").First(&system, id)
+	config.DB.Preload("Server").Preload("CreatedBy").First(&system, id)
 	c.JSON(http.StatusOK, system)
 }
 
-// DeleteSystem godoc
-// @Summary      Delete a system
-// @Description  Delete a system record and its related notes/features from database
-// @Tags         systems
-// @Produce      json
-// @Param        id   path      int  true  "System ID"
-// @Success      200  {object}  map[string]string "message: Delete successfully"
-// @Failure      404  {object}  map[string]string "error: Id not found"
-// @Failure      500  {object}  map[string]string "error: Failed to delete data"
-// @Router       /api/systems/{id} [delete]
+// DeleteSystem deletes a system with ownership check for Intern
 func DeleteSystem(c *gin.Context) {
+	userID, _, role := utils.GetAuthContext(c)
+
 	var system models.System
 	id := c.Param("id")
-
 	if err := config.DB.First(&system, id).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Id not found"})
+		return
+	}
+
+	if !utils.CanModifySystem(system, userID, role) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Anda tidak memiliki akses untuk menghapus sistem ini"})
 		return
 	}
 

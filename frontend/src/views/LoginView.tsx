@@ -109,10 +109,6 @@ export const LoginView: React.FC = () => {
             {isLoading ? 'Signing In...' : 'Sign In'}
           </button>
         </form>
-
-        <div style={{ marginTop: '20px', paddingTop: '16px', borderTop: '1px solid var(--border-subtle)', textAlign: 'center', fontSize: '12.5px', color: 'var(--text-muted)' }}>
-          Default admin: <code className="md-inline-code">admin</code> / <code className="md-inline-code">admin123</code>
-        </div>
       </div>
     </div>
   );

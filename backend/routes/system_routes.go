@@ -15,7 +15,7 @@ func SetupSystemRoutes(router *gin.Engine) {
 		systemGroup.GET("/:id", controllers.GetSystemByID)
 
 		writeGroup := systemGroup.Group("")
-		writeGroup.Use(middleware.RoleMiddleware("Administrator", "Developer"))
+		writeGroup.Use(middleware.RoleMiddleware("Administrator", "Developer", "Intern"))
 		{
 			writeGroup.POST("/", controllers.CreateSystem)
 			writeGroup.PUT("/:id", controllers.UpdateSystem)

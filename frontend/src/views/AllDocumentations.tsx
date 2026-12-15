@@ -29,6 +29,7 @@ export const AllDocumentations: React.FC = () => {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const isViewer = user?.role === 'Viewer';
+  const isIntern = user?.role === 'Intern';
 
   // Filters
   const [search, setSearch] = useState('');
@@ -62,6 +63,10 @@ export const AllDocumentations: React.FC = () => {
       return response.data || [];
     },
   });
+
+  const editableSystems = useMemo(() => {
+    return isIntern ? systems.filter((s) => !s.is_example) : systems;
+  }, [systems, isIntern]);
 
   const categories = useMemo(() => {
     return Array.from(new Set(docs.map((d) => d.category).filter(Boolean))).sort();
@@ -155,7 +160,7 @@ export const AllDocumentations: React.FC = () => {
 
   const openCreateModal = () => {
     setEditingDoc(null);
-    setSystemId(systems.length > 0 ? String(systems[0].id) : '');
+    setSystemId(editableSystems.length > 0 ? String(editableSystems[0].id) : '');
     setTitle('');
     setCategory('Technical Flow');
     setTags('');
@@ -224,7 +229,7 @@ export const AllDocumentations: React.FC = () => {
           </p>
         </div>
         {!isViewer && (
-          <button onClick={openCreateModal} className="btn btn-primary" disabled={systems.length === 0}>
+          <button onClick={openCreateModal} className="btn btn-primary" disabled={editableSystems.length === 0}>
             <Plus size={16} />
             <span>New Documentation</span>
           </button>
@@ -372,7 +377,7 @@ export const AllDocumentations: React.FC = () => {
                   >
                     <Download size={12} /> .md
                   </button>
-                  {!isViewer && (
+                  {!isViewer && !(isIntern && Boolean(selectedDoc.system?.is_example)) && (
                     <>
                       <button
                         type="button"
@@ -436,7 +441,7 @@ export const AllDocumentations: React.FC = () => {
                         <option value="" disabled>
                           -- Pilih Sistem --
                         </option>
-                        {systems.map((s) => (
+                        {editableSystems.map((s) => (
                           <option key={s.id} value={s.id}>
                             {s.name}
                           </option>
