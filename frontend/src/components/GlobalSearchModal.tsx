@@ -116,13 +116,13 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({ isOpen, on
                 <div>
                   <div className="cmd-section-title">Documentations ({data.documentations.length})</div>
                   {data.documentations.map((doc) => (
-                    <button key={doc.id} className="cmd-item" onClick={() => go(`/dashboard/systems/${doc.system_id}`)}>
+                    <button key={doc.id} className="cmd-item" onClick={() => go(`/dashboard/documentations/${doc.id}`)}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
                         <FileText size={15} style={{ color: 'var(--success)', flexShrink: 0 }} />
                         <div style={{ minWidth: 0 }}>
                           <div style={{ fontWeight: 600, fontSize: '13.5px' }}>{doc.title}</div>
                           <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
-                            {doc.system?.name ? `${doc.system.name} · ` : ''}
+                            {doc.server ? `Server · ${doc.server.name} · ` : doc.system && `${doc.system.name} · `}
                             {doc.category}
                           </div>
                         </div>
@@ -161,7 +161,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({ isOpen, on
                 <div>
                   <div className="cmd-section-title">Servers ({data.servers.length})</div>
                   {data.servers.map((srv) => (
-                    <button key={srv.id} className="cmd-item" onClick={() => go('/dashboard/servers')}>
+                    <button key={srv.id} className="cmd-item" onClick={() => go(`/dashboard/servers/${srv.id}`)}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
                         <ServerIcon size={15} style={{ color: 'var(--accent)', flexShrink: 0 }} />
                         <div style={{ minWidth: 0 }}>

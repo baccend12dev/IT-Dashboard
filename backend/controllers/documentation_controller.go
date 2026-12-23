@@ -9,24 +9,58 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
+
+func visibleDocuments(userID uint, role string) *gorm.DB {
+	query := config.DB.Model(&models.Documentation{}).Preload("System").Preload("Server")
+	if utils.IsIntern(role) {
+		systems := utils.ApplySystemReadScope(config.DB.Model(&models.System{}), userID, role).Select("id")
+		query = query.Where("(server_id IS NOT NULL OR system_id IN (?))", systems)
+	}
+	return query
+}
+
+func canModifyDocument(doc models.Documentation, userID uint, role string) bool {
+	if doc.ServerId != nil {
+		return role == "Administrator" || role == "Developer"
+	}
+	return doc.System != nil && utils.CanModifySystem(*doc.System, userID, role)
+}
+
+func GetServerDocumentations(c *gin.Context) {
+	var server models.Server
+	if config.DB.Where("id = ?", c.Param("id")).First(&server).Error != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Server tidak ditemukan"})
+		return
+	}
+	var docs []models.Documentation
+	if err := config.DB.Preload("Server").Where("server_id = ?", server.ID).Order("is_pinned DESC, updated_at DESC").Find(&docs).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal mengambil dokumentasi server"})
+		return
+	}
+	c.JSON(http.StatusOK, docs)
+}
+
+func CreateServerDocumentation(c *gin.Context) {
+	var server models.Server
+	if config.DB.Where("id = ?", c.Param("id")).First(&server).Error != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Server tidak ditemukan"})
+		return
+	}
+	saveNewDocumentation(c, models.Documentation{ServerId: &server.ID})
+}
 
 // GetAllDocumentations retrieves documentation entries across visible systems
 func GetAllDocumentations(c *gin.Context) {
 	userID, _, role := utils.GetAuthContext(c)
 
 	var docs []models.Documentation
-	query := config.DB.Preload("System").Order("is_pinned DESC, updated_at DESC")
+	query := visibleDocuments(userID, role).Order("is_pinned DESC, updated_at DESC")
 
-	if utils.IsIntern(role) {
-		visibleIDs := utils.VisibleSystemIDs(config.DB, userID)
-		if len(visibleIDs) == 0 {
-			c.JSON(http.StatusOK, []models.Documentation{})
-			return
-		}
-		query = query.Where("system_id IN ?", visibleIDs)
+	if serverID := c.Query("server_id"); serverID != "" {
+		query = query.Where("server_id = ?", serverID)
 	}
-
 	if systemID := c.Query("system_id"); systemID != "" {
 		query = query.Where("system_id = ?", systemID)
 	}
@@ -89,7 +123,7 @@ func GetDocumentationByID(c *gin.Context) {
 	var doc models.Documentation
 	id := c.Param("id")
 
-	if err := config.DB.Preload("System").First(&doc, id).Error; err != nil {
+	if err := config.DB.Preload("System").Preload("Server").First(&doc, id).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Dokumentasi tidak ditemukan"})
 		return
 	}
@@ -104,7 +138,7 @@ func GetDocumentationByID(c *gin.Context) {
 
 // CreateDocumentation creates a new documentation entry for a system
 func CreateDocumentation(c *gin.Context) {
-	userID, username, role := utils.GetAuthContext(c)
+	userID, _, role := utils.GetAuthContext(c)
 
 	systemIDStr := c.Param("id")
 	val, err := strconv.ParseUint(systemIDStr, 10, 32)
@@ -127,6 +161,11 @@ func CreateDocumentation(c *gin.Context) {
 		return
 	}
 
+	saveNewDocumentation(c, models.Documentation{SystemId: &systemID})
+}
+
+func saveNewDocumentation(c *gin.Context, doc models.Documentation) {
+	userID, username, _ := utils.GetAuthContext(c)
 	var request models.CreateDocumentationRequest
 	if err := c.ShouldBindJSON(&request); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{
@@ -144,30 +183,23 @@ func CreateDocumentation(c *gin.Context) {
 		return
 	}
 
-	var createdByID *uint
 	if userID > 0 {
-		idCopy := userID
-		createdByID = &idCopy
+		doc.CreatedByID = &userID
 	}
-
-	doc := models.Documentation{
-		SystemId:    systemID,
-		CreatedByID: createdByID,
-		Title:       request.Title,
-		Category:    trimmedCategory,
-		Tags:        strings.TrimSpace(request.Tags),
-		Content:     request.Content,
-		Author:      username,
-		UpdatedBy:   username,
-		IsPinned:    request.IsPinned,
-	}
+	doc.Title = request.Title
+	doc.Category = trimmedCategory
+	doc.Tags = strings.TrimSpace(request.Tags)
+	doc.Content = request.Content
+	doc.Author = username
+	doc.UpdatedBy = username
+	doc.IsPinned = request.IsPinned
 
 	if err := config.DB.Create(&doc).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal menyimpan ke database"})
 		return
 	}
 
-	config.DB.Preload("System").First(&doc, doc.ID)
+	config.DB.Preload("System").Preload("Server").First(&doc, doc.ID)
 	c.JSON(http.StatusCreated, doc)
 }
 
@@ -177,12 +209,12 @@ func UpdateDocumentation(c *gin.Context) {
 
 	var doc models.Documentation
 	id := c.Param("id")
-	if err := config.DB.Preload("System").First(&doc, id).Error; err != nil {
+	if err := config.DB.Preload("System").Preload("Server").First(&doc, id).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Dokumentasi tidak ditemukan"})
 		return
 	}
 
-	if doc.System != nil && !utils.CanModifySystem(*doc.System, userID, role) {
+	if !canModifyDocument(doc, userID, role) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "Anda tidak memiliki izin mengubah dokumentasi ini"})
 		return
 	}
@@ -227,7 +259,7 @@ func UpdateDocumentation(c *gin.Context) {
 		}
 	}
 
-	config.DB.Preload("System").First(&doc, id)
+	config.DB.Preload("System").Preload("Server").First(&doc, id)
 	c.JSON(http.StatusOK, doc)
 }
 
@@ -237,12 +269,12 @@ func DeleteDocumentation(c *gin.Context) {
 
 	var doc models.Documentation
 	id := c.Param("id")
-	if err := config.DB.Preload("System").First(&doc, id).Error; err != nil {
+	if err := config.DB.Preload("System").Preload("Server").First(&doc, id).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Dokumentasi tidak ditemukan"})
 		return
 	}
 
-	if doc.System != nil && !utils.CanModifySystem(*doc.System, userID, role) {
+	if !canModifyDocument(doc, userID, role) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "Anda tidak memiliki izin menghapus dokumentasi ini"})
 		return
 	}

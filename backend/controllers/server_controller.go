@@ -116,6 +116,14 @@ func DeleteServer(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Id not found"})
 		return
 	}
-	config.DB.Delete(&server)
+	result := config.DB.Where("NOT EXISTS (SELECT 1 FROM documentations WHERE server_id = ?)", server.ID).Delete(&server)
+	if result.Error != nil {
+		c.JSON(http.StatusConflict, gin.H{"error": "Server masih digunakan dan tidak dapat dihapus"})
+		return
+	}
+	if result.RowsAffected == 0 {
+		c.JSON(http.StatusConflict, gin.H{"error": "Hapus dokumentasi server terlebih dahulu"})
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{"message": "Server deleted successfully"})
 }

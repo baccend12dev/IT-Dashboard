@@ -1,6 +1,6 @@
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { MarkdownRenderer } from '../components/MarkdownRenderer';
@@ -20,27 +20,41 @@ import {
 import {
   type Documentation,
   type System,
+  type Server,
   SUGGESTED_DOC_CATEGORIES,
   downloadMarkdownFile,
   parseTags,
 } from '../types/models';
 
-export const AllDocumentations: React.FC = () => {
+interface ExplorerProps {
+  server?: Server;
+  initialDocId?: number;
+  startCreating?: boolean;
+}
+
+function ownerKey(doc: Documentation) {
+  return doc.server_id ? `servers/${doc.server_id}` : `systems/${doc.system_id}`;
+}
+
+export const AllDocumentations: React.FC<ExplorerProps> = ({ server, initialDocId, startCreating }) => {
   const { user } = useAuth();
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const isViewer = user?.role === 'Viewer';
   const isIntern = user?.role === 'Intern';
 
+  const canManageServers = user?.role === 'Administrator' || user?.role === 'Developer';
+
   // Filters
   const [search, setSearch] = useState('');
-  const [systemFilter, setSystemFilter] = useState('ALL');
+  const [ownerFilter, setOwnerFilter] = useState('ALL');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
-  const [selectedDoc, setSelectedDoc] = useState<Documentation | null>(null);
+  const [selectedId, setSelectedId] = useState(initialDocId);
 
   // Modal state
-  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isModalOpen, setIsModalOpen] = useState(Boolean(startCreating && !isViewer));
   const [editingDoc, setEditingDoc] = useState<Documentation | null>(null);
-  const [systemId, setSystemId] = useState('');
+  const [owner, setOwner] = useState('');
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('Technical Flow');
   const [tags, setTags] = useState('');
@@ -48,16 +62,17 @@ export const AllDocumentations: React.FC = () => {
   const [isPinned, setIsPinned] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const { data: docs = [], isLoading } = useQuery<Documentation[]>({
-    queryKey: ['all-docs'],
+  const { data: docs = [], isLoading, isError } = useQuery<Documentation[]>({
+    queryKey: server ? ['server-docs', server.id] : ['all-docs'],
     queryFn: async () => {
-      const response = await api.get('/api/documentations');
+      const response = await api.get(server ? `/api/servers/${server.id}/documentations` : '/api/documentations');
       return response.data || [];
     },
   });
 
   const { data: systems = [] } = useQuery<System[]>({
     queryKey: ['systems'],
+    enabled: !server,
     queryFn: async () => {
       const response = await api.get('/api/systems/');
       return response.data || [];
@@ -68,63 +83,65 @@ export const AllDocumentations: React.FC = () => {
     return isIntern ? systems.filter((s) => !s.is_example) : systems;
   }, [systems, isIntern]);
 
+  const { data: servers = [] } = useQuery<Server[]>({
+    queryKey: ['servers'],
+    queryFn: async () => (await api.get('/api/servers/')).data || [],
+    enabled: !server,
+  });
+  const owners = (systemList: System[], serverList: Server[]) => (
+    <>
+      <optgroup label="Sistem">{systemList.map(s => <option key={s.id} value={`systems/${s.id}`}>{s.name}</option>)}</optgroup>
+      <optgroup label="Server">{serverList.map(s => <option key={s.id} value={`servers/${s.id}`}>{s.name}</option>)}</optgroup>
+    </>
+  );
+
   const categories = useMemo(() => {
     return Array.from(new Set(docs.map((d) => d.category).filter(Boolean))).sort();
   }, [docs]);
 
   const filteredDocs = useMemo(() => {
     return docs.filter((d) => {
-      if (systemFilter !== 'ALL' && String(d.system_id) !== systemFilter) return false;
+      if (ownerFilter !== 'ALL' && ownerKey(d) !== ownerFilter && !ownerKey(d).startsWith(ownerFilter + '/')) return false;
       if (categoryFilter !== 'ALL' && d.category !== categoryFilter) return false;
       if (search.trim()) {
         const q = search.toLowerCase();
-        const hay = `${d.title} ${d.category} ${d.tags || ''} ${d.content} ${d.system?.name || ''}`.toLowerCase();
+        const hay = `${d.title} ${d.category} ${d.tags || ''} ${d.content} ${d.server?.name || d.system?.name || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [docs, systemFilter, categoryFilter, search]);
+  }, [docs, ownerFilter, categoryFilter, search]);
 
-  useEffect(() => {
-    if (filteredDocs.length > 0) {
-      if (!selectedDoc || !filteredDocs.some((d) => d.id === selectedDoc.id)) {
-        setSelectedDoc(filteredDocs[0]);
-      } else {
-        const refreshed = docs.find((d) => d.id === selectedDoc.id);
-        if (refreshed && refreshed !== selectedDoc) setSelectedDoc(refreshed);
-      }
+  const selectedDoc = filteredDocs.find(doc => doc.id === selectedId) ??
+    (selectedId === initialDocId && initialDocId !== undefined ? undefined : filteredDocs[0]);
+
+  const selectDocument = (id: number) => {
+    if (initialDocId !== undefined || startCreating) {
+      navigate({ to: '/dashboard/documentations/$docId', params: { docId: String(id) } });
     } else {
-      setSelectedDoc(null);
+      setSelectedId(id);
     }
-  }, [docs, filteredDocs, selectedDoc]);
+  };
+
+  const refreshDocuments = (doc: Documentation) => {
+    queryClient.invalidateQueries({ queryKey: ['all-docs'] });
+    queryClient.invalidateQueries({ queryKey: doc.server_id ? ['server-docs', doc.server_id] : ['docs', String(doc.system_id)] });
+    queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
+    queryClient.invalidateQueries({ queryKey: ['global-search'] });
+    if (doc.system_id) queryClient.invalidateQueries({ queryKey: ['systems'] });
+  };
 
   const saveMutation = useMutation({
-    mutationFn: async (payload: { id?: number; system_id: number; title: string; category: string; tags: string; content: string; is_pinned: boolean }) => {
-      if (payload.id) {
-        const res = await api.put(`/api/documentations/${payload.id}`, {
-          title: payload.title,
-          category: payload.category,
-          tags: payload.tags,
-          content: payload.content,
-          is_pinned: payload.is_pinned,
-        });
-        return res.data;
-      }
-      const res = await api.post(`/api/systems/${payload.system_id}/documentations`, {
-        title: payload.title,
-        category: payload.category,
-        tags: payload.tags,
-        content: payload.content,
-        is_pinned: payload.is_pinned,
-      });
+    mutationFn: async (payload: { id?: number; owner: string; title: string; category: string; tags: string; content: string; is_pinned: boolean }) => {
+      const { id, owner, ...fields } = payload;
+      const res = id
+        ? await api.put(`/api/documentations/${id}`, fields)
+        : await api.post(`/api/${owner}/documentations`, fields);
       return res.data;
     },
     onSuccess: (saved: Documentation) => {
-      queryClient.invalidateQueries({ queryKey: ['all-docs'] });
-      queryClient.invalidateQueries({ queryKey: ['docs', String(saved.system_id)] });
-      queryClient.invalidateQueries({ queryKey: ['systems'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
-      setSelectedDoc(saved);
+      refreshDocuments(saved);
+      selectDocument(saved.id);
       closeModal();
     },
     onError: (err: any) => {
@@ -138,9 +155,8 @@ export const AllDocumentations: React.FC = () => {
       return res.data;
     },
     onSuccess: (updated: Documentation) => {
-      queryClient.invalidateQueries({ queryKey: ['all-docs'] });
-      queryClient.invalidateQueries({ queryKey: ['docs', String(updated.system_id)] });
-      setSelectedDoc(updated);
+      refreshDocuments(updated);
+      setSelectedId(updated.id);
     },
   });
 
@@ -150,17 +166,15 @@ export const AllDocumentations: React.FC = () => {
       return doc;
     },
     onSuccess: (deleted) => {
-      queryClient.invalidateQueries({ queryKey: ['all-docs'] });
-      queryClient.invalidateQueries({ queryKey: ['docs', String(deleted.system_id)] });
-      queryClient.invalidateQueries({ queryKey: ['systems'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
-      if (selectedDoc?.id === deleted.id) setSelectedDoc(null);
+      refreshDocuments(deleted);
+      if (initialDocId === deleted.id) navigate({ to: '/dashboard/documentations', replace: true });
+      else if (selectedDoc?.id === deleted.id) setSelectedId(undefined);
     },
   });
 
   const openCreateModal = () => {
     setEditingDoc(null);
-    setSystemId(editableSystems.length > 0 ? String(editableSystems[0].id) : '');
+    setOwner(server ? `servers/${server.id}` : '');
     setTitle('');
     setCategory('Technical Flow');
     setTags('');
@@ -172,7 +186,7 @@ export const AllDocumentations: React.FC = () => {
 
   const openEditModal = (doc: Documentation) => {
     setEditingDoc(doc);
-    setSystemId(String(doc.system_id));
+    setOwner(ownerKey(doc));
     setTitle(doc.title);
     setCategory(doc.category);
     setTags(doc.tags || '');
@@ -180,6 +194,11 @@ export const AllDocumentations: React.FC = () => {
     setIsPinned(Boolean(doc.is_pinned));
     setError(null);
     setIsModalOpen(true);
+  };
+
+  const cancelModal = () => {
+    if (startCreating) navigate({ to: '/dashboard/documentations' });
+    closeModal();
   };
 
   const closeModal = () => {
@@ -190,8 +209,8 @@ export const AllDocumentations: React.FC = () => {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingDoc && !systemId) {
-      setError('Pilih website / sistem terlebih dahulu');
+    if (!editingDoc && !owner) {
+      setError('Pilih sistem atau server terlebih dahulu');
       return;
     }
     if (!title.trim() || !category.trim() || !content.trim()) {
@@ -200,7 +219,7 @@ export const AllDocumentations: React.FC = () => {
     }
     saveMutation.mutate({
       id: editingDoc?.id,
-      system_id: Number(systemId),
+      owner,
       title: title.trim(),
       category: category.trim(),
       tags: tags.trim(),
@@ -208,6 +227,8 @@ export const AllDocumentations: React.FC = () => {
       is_pinned: isPinned,
     });
   };
+
+  if (isError) return <p role="alert">Dokumentasi tidak dapat dimuat.</p>;
 
   if (isLoading) {
     return (
@@ -223,15 +244,15 @@ export const AllDocumentations: React.FC = () => {
       {/* Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '12px', marginBottom: '20px' }}>
         <div>
-          <h1 style={{ fontSize: '28px', fontWeight: 700, letterSpacing: '-0.025em', lineHeight: 1.2 }}>Runbooks &amp; Documentations</h1>
+          <h1 style={{ fontSize: '28px', fontWeight: 700, letterSpacing: '-0.025em', lineHeight: 1.2 }}>{server ? 'Dokumentasi Server' : 'Runbooks & Documentations'}</h1>
           <p style={{ color: 'var(--text-secondary)', fontSize: '14px', marginTop: '4px' }}>
-            Jelajahi seluruh dokumentasi teknis &amp; bisnis lintas website dalam satu tempat.
+            {server ? server.name : 'Dokumentasi sistem dan server.'}
           </p>
         </div>
-        {!isViewer && (
-          <button onClick={openCreateModal} className="btn btn-primary" disabled={editableSystems.length === 0}>
+        {(canManageServers || (!server && isIntern)) && (
+          <button onClick={openCreateModal} className="btn btn-primary" disabled={!server && !editableSystems.length && !(canManageServers && servers.length)}>
             <Plus size={16} />
-            <span>New Documentation</span>
+            <span>Tambah Dokumentasi</span>
           </button>
         )}
       </div>
@@ -250,14 +271,12 @@ export const AllDocumentations: React.FC = () => {
             />
           </div>
 
-          <select className="form-select" style={{ width: 'auto', minWidth: '180px' }} value={systemFilter} onChange={(e) => setSystemFilter(e.target.value)}>
-            <option value="ALL">All Websites / Systems</option>
-            {systems.map((s) => (
-              <option key={s.id} value={String(s.id)}>
-                {s.name}
-              </option>
-            ))}
-          </select>
+          {!server && <select aria-label="Filter tujuan dokumentasi" className="form-select" value={ownerFilter} onChange={e => setOwnerFilter(e.target.value)}>
+            <option value="ALL">Semua tujuan</option>
+            <option value="systems">Semua sistem</option>
+            <option value="servers">Semua server</option>
+            {owners(systems, servers)}
+          </select>}
 
           <select className="form-select" style={{ width: 'auto', minWidth: '170px' }} value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
             <option value="ALL">All Categories</option>
@@ -281,7 +300,7 @@ export const AllDocumentations: React.FC = () => {
             filteredDocs.map((doc) => (
               <button
                 key={doc.id}
-                onClick={() => setSelectedDoc(doc)}
+                onClick={() => selectDocument(doc.id)}
                 style={{
                   display: 'flex',
                   flexDirection: 'column',
@@ -305,9 +324,9 @@ export const AllDocumentations: React.FC = () => {
                   </span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '5px', flexWrap: 'wrap' }}>
-                  {doc.system && (
+                  {(doc.server || doc.system) && (
                     <span className="badge badge-info" style={{ fontSize: '10.5px', padding: '1px 6px' }}>
-                      {doc.system.name}
+                      {doc.server ? `Server · ${doc.server.name}` : doc.system?.name}
                     </span>
                   )}
                   <span style={{ fontSize: '10.5px', background: 'var(--bg-tertiary)', padding: '1px 6px', borderRadius: '4px', color: 'var(--text-muted)' }}>
@@ -345,6 +364,7 @@ export const AllDocumentations: React.FC = () => {
                     <h2 style={{ fontSize: '22px' }}>{selectedDoc.title}</h2>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '8px', flexWrap: 'wrap' }}>
+                    {selectedDoc.server && <Link to="/dashboard/servers/$serverId" params={{ serverId: String(selectedDoc.server.id) }}>{selectedDoc.server.name}</Link>}
                     {selectedDoc.system && (
                       <Link
                         to="/dashboard/systems/$systemId"
@@ -377,7 +397,7 @@ export const AllDocumentations: React.FC = () => {
                   >
                     <Download size={12} /> .md
                   </button>
-                  {!isViewer && !(isIntern && Boolean(selectedDoc.system?.is_example)) && (
+                  {(canManageServers || (isIntern && !!selectedDoc.system && !selectedDoc.system.is_example)) && (
                     <>
                       <button
                         type="button"
@@ -410,7 +430,7 @@ export const AllDocumentations: React.FC = () => {
           ) : (
             <div style={{ textAlign: 'center', padding: '72px 20px', color: 'var(--text-muted)' }}>
               <FileText size={36} style={{ margin: '0 auto 12px', opacity: 0.35 }} />
-              <p>Pilih dokumentasi dari daftar di kiri untuk membaca atau buat dokumen baru.</p>
+              <p>{initialDocId && selectedId === initialDocId ? 'Dokumen tidak ditemukan dalam daftar ini.' : 'Pilih dokumentasi dari daftar untuk membaca.'}</p>
             </div>
           )}
         </div>
@@ -422,7 +442,7 @@ export const AllDocumentations: React.FC = () => {
           <div className="modal-content xl">
             <div className="modal-header">
               <h3 className="modal-title">{editingDoc ? 'Edit Documentation' : 'Create New Documentation'}</h3>
-              <button className="modal-close" onClick={closeModal}>
+              <button className="modal-close" onClick={cancelModal}>
                 <X size={18} />
               </button>
             </div>
@@ -436,16 +456,10 @@ export const AllDocumentations: React.FC = () => {
                 <div style={{ display: 'grid', gridTemplateColumns: editingDoc ? '1fr 220px 200px' : '220px 1fr 200px', gap: '14px' }}>
                   {!editingDoc && (
                     <div className="form-group">
-                      <label className="form-label">Website / System *</label>
-                      <select className="form-select" value={systemId} onChange={(e) => setSystemId(e.target.value)}>
-                        <option value="" disabled>
-                          -- Pilih Sistem --
-                        </option>
-                        {editableSystems.map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.name}
-                          </option>
-                        ))}
+                      <label className="form-label" htmlFor="document-owner">Tujuan dokumen *</label>
+                      <select id="document-owner" className="form-select" value={owner} required disabled={!!server} onChange={e => setOwner(e.target.value)}>
+                        <option value="" disabled>Pilih sistem atau server</option>
+                        {server ? <option value={`servers/${server.id}`}>{server.name}</option> : owners(editableSystems, canManageServers ? servers : [])}
                       </select>
                     </div>
                   )}
@@ -510,7 +524,7 @@ export const AllDocumentations: React.FC = () => {
                 </label>
               </div>
               <div className="modal-footer">
-                <button type="button" className="btn btn-secondary" onClick={closeModal}>
+                <button type="button" className="btn btn-secondary" onClick={cancelModal}>
                   Cancel
                 </button>
                 <button type="submit" className="btn btn-primary" disabled={saveMutation.isPending}>

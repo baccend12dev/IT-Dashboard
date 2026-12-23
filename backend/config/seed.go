@@ -67,7 +67,7 @@ func SeedInitialData() {
 
 	docs := []models.Documentation{
 		{
-			SystemId:    exampleSystem.ID,
+			SystemId:    &exampleSystem.ID,
 			CreatedByID: creatorID,
 			Title:       "1. Alur Bisnis & Pengguna (Business Flow)",
 			Category:    "Business Flow",
@@ -93,7 +93,7 @@ Portal Inventaris & Peminjaman Barang digunakan untuk mendata aset kantor (lapto
 `,
 		},
 		{
-			SystemId:    exampleSystem.ID,
+			SystemId:    &exampleSystem.ID,
 			CreatedByID: creatorID,
 			Title:       "2. Arsitektur & Alur Teknis (Technical Flow)",
 			Category:    "Technical Flow",
@@ -130,7 +130,7 @@ project-root/
 `,
 		},
 		{
-			SystemId:    exampleSystem.ID,
+			SystemId:    &exampleSystem.ID,
 			CreatedByID: creatorID,
 			Title:       "3. Spesifikasi API (API Documentation)",
 			Category:    "API Documentation",
@@ -172,7 +172,7 @@ project-root/
 `,
 		},
 		{
-			SystemId:    exampleSystem.ID,
+			SystemId:    &exampleSystem.ID,
 			CreatedByID: creatorID,
 			Title:       "4. Struktur Database (Database Documentation)",
 			Category:    "Database Documentation",
@@ -202,7 +202,7 @@ project-root/
 `,
 		},
 		{
-			SystemId:    exampleSystem.ID,
+			SystemId:    &exampleSystem.ID,
 			CreatedByID: creatorID,
 			Title:       "5. Panduan Instalasi & Deployment (Deployment Guide)",
 			Category:    "Deployment Guide",

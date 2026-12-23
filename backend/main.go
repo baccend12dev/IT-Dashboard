@@ -49,7 +49,9 @@ func main() {
 	config.DB.AutoMigrate(&models.Server{})
 	config.DB.AutoMigrate(&models.Note{})
 	config.DB.AutoMigrate(&models.FeatureRequest{})
-	config.DB.AutoMigrate(&models.Documentation{})
+	if err := config.DB.AutoMigrate(&models.Documentation{}); err != nil {
+		panic(err)
+	}
 	config.DB.AutoMigrate(&models.User{})
 
 	// Seed default Administrator user and complete Example/Template System (idempotent)

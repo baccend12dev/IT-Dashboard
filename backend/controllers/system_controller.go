@@ -20,7 +20,7 @@ func populateSystemCounts(systems []models.System) {
 	}
 
 	var docCounts []systemCountRow
-	config.DB.Model(&models.Documentation{}).Select("system_id, count(*) as count").Group("system_id").Scan(&docCounts)
+	config.DB.Model(&models.Documentation{}).Where("system_id IS NOT NULL").Select("system_id, count(*) as count").Group("system_id").Scan(&docCounts)
 	docMap := make(map[uint]int64, len(docCounts))
 	for _, row := range docCounts {
 		docMap[row.SystemId] = row.Count

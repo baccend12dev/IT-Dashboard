@@ -611,6 +611,20 @@ export const SystemsOverview: React.FC = () => {
         </Link>
       </div>
 
+      {!!stats?.recent_docs?.length && (
+        <section className="card" style={{ marginBottom: '20px' }}>
+          <h2>Dokumen terbaru</h2>
+          <ul>
+            {stats.recent_docs.map(doc => (
+              <li key={doc.id}>
+                <Link to="/dashboard/documentations/$docId" params={{ docId: String(doc.id) }}>{doc.title}</Link>
+                {' · '}{doc.server ? `Server · ${doc.server.name}` : doc.system?.name}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {/* Stitch Category Pill Strip, Search & View Toggle */}
       <div className="pill-strip">
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', flex: 1 }}>

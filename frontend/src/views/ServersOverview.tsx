@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { DataTable } from '../components/DataTable';
@@ -151,7 +152,7 @@ export const ServersOverview: React.FC = () => {
     {
       accessorKey: 'name',
       header: 'Server Name',
-      cell: info => <span style={{ fontWeight: 600 }}>{info.getValue() as string}</span>,
+      cell: info => <Link to="/dashboard/servers/$serverId" params={{ serverId: String(info.row.original.id) }}>{info.getValue() as string}</Link>,
     },
     {
       accessorKey: 'ip',

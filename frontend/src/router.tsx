@@ -4,7 +4,7 @@ import { DashboardLayout } from './views/DashboardLayout';
 import { SystemsOverview } from './views/SystemsOverview';
 import { ServersOverview } from './views/ServersOverview';
 import { SystemDetail } from './views/SystemDetail';
-import { GlobalAddDocumentation } from './views/GlobalAddDocumentation';
+import { ServerDetail } from './views/ServerDetail';
 import { AllDocumentations } from './views/AllDocumentations';
 import { AllNotes } from './views/AllNotes';
 import { PendingRequests } from './views/PendingRequests';
@@ -50,6 +50,21 @@ const serversRoute = createRoute({
   component: ServersOverview,
 });
 
+const serverDetailRoute = createRoute({
+  getParentRoute: () => dashboardRoute,
+  path: '/servers/$serverId',
+  component: ServerDetail,
+});
+
+const documentDetailRoute = createRoute({
+  getParentRoute: () => dashboardRoute,
+  path: '/documentations/$docId',
+  component: () => {
+    const { docId } = documentDetailRoute.useParams();
+    return <AllDocumentations key={docId} initialDocId={Number(docId)} />;
+  },
+});
+
 // 7. System detail route
 const systemDetailRoute = createRoute({
   getParentRoute: () => dashboardRoute,
@@ -68,7 +83,7 @@ const allDocumentationsRoute = createRoute({
 const createDocumentationRoute = createRoute({
   getParentRoute: () => dashboardRoute,
   path: '/documentations/new',
-  component: GlobalAddDocumentation,
+  component: () => <AllDocumentations startCreating />,
 });
 
 // 10. All notes explorer (System + Standalone/General notes)
@@ -99,6 +114,8 @@ const routeTree = rootRoute.addChildren([
   dashboardRoute.addChildren([
     dashboardIndexRoute,
     serversRoute,
+    serverDetailRoute,
+    documentDetailRoute,
     systemDetailRoute,
     allDocumentationsRoute,
     createDocumentationRoute,

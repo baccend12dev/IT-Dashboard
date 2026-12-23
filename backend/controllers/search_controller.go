@@ -28,6 +28,9 @@ func GetDashboardStats(c *gin.Context) {
 	userID, _, role := utils.GetAuthContext(c)
 	var stats DashboardStatsResponse
 
+	visibleDocuments(userID, role).Count(&stats.TotalDocumentations)
+	visibleDocuments(userID, role).Order("updated_at DESC, id DESC").Limit(5).Find(&stats.RecentDocs)
+
 	// Servers are visible (read-only) for all roles including Intern
 	config.DB.Model(&models.Server{}).Count(&stats.TotalServers)
 
@@ -40,11 +43,9 @@ func GetDashboardStats(c *gin.Context) {
 		utils.ApplySystemReadScope(config.DB.Model(&models.System{}), userID, role).Where("status IN ?", []string{"Offline", "Deprecated"}).Count(&stats.OfflineSystems)
 
 		if len(visibleIDs) > 0 {
-			config.DB.Model(&models.Documentation{}).Where("system_id IN ?", visibleIDs).Count(&stats.TotalDocumentations)
 			config.DB.Model(&models.Note{}).Where("(system_id IN ?) OR (system_id IS NULL AND created_by_id = ?)", visibleIDs, userID).Count(&stats.TotalNotes)
 			config.DB.Model(&models.FeatureRequest{}).Where("status = ? AND system_id IN ?", "Pending", visibleIDs).Count(&stats.PendingRequests)
 
-			config.DB.Preload("System").Where("system_id IN ?", visibleIDs).Order("updated_at DESC").Limit(5).Find(&stats.RecentDocs)
 			config.DB.Preload("System").Where("(system_id IN ?) OR (system_id IS NULL AND created_by_id = ?)", visibleIDs, userID).Order("updated_at DESC").Limit(5).Find(&stats.RecentNotes)
 		} else {
 			config.DB.Model(&models.Note{}).Where("system_id IS NULL AND created_by_id = ?", userID).Count(&stats.TotalNotes)
@@ -55,11 +56,9 @@ func GetDashboardStats(c *gin.Context) {
 		config.DB.Model(&models.System{}).Where("status IN ?", []string{"Active", "Online"}).Count(&stats.ActiveSystems)
 		config.DB.Model(&models.System{}).Where("status = ?", "Maintenance").Count(&stats.MaintenanceSystems)
 		config.DB.Model(&models.System{}).Where("status IN ?", []string{"Offline", "Deprecated"}).Count(&stats.OfflineSystems)
-		config.DB.Model(&models.Documentation{}).Count(&stats.TotalDocumentations)
 		config.DB.Model(&models.Note{}).Count(&stats.TotalNotes)
 		config.DB.Model(&models.FeatureRequest{}).Where("status = ?", "Pending").Count(&stats.PendingRequests)
 
-		config.DB.Preload("System").Order("updated_at DESC").Limit(5).Find(&stats.RecentDocs)
 		config.DB.Preload("System").Order("updated_at DESC").Limit(5).Find(&stats.RecentNotes)
 	}
 
@@ -100,16 +99,12 @@ func GlobalSearch(c *gin.Context) {
 		Limit(10).
 		Find(&res.Systems)
 
-	// Documentations & Notes (scoped for Intern)
+	visibleDocuments(userID, role).Where("LOWER(title) LIKE ? OR LOWER(category) LIKE ? OR LOWER(tags) LIKE ? OR LOWER(content) LIKE ?", pattern, pattern, pattern, pattern).Limit(10).Find(&res.Documentations)
+
+	// Notes (scoped for Intern)
 	if utils.IsIntern(role) {
 		visibleIDs := utils.VisibleSystemIDs(config.DB, userID)
 		if len(visibleIDs) > 0 {
-			config.DB.Preload("System").
-				Where("system_id IN ?", visibleIDs).
-				Where("LOWER(title) LIKE ? OR LOWER(category) LIKE ? OR LOWER(tags) LIKE ? OR LOWER(content) LIKE ?",
-					pattern, pattern, pattern, pattern).
-				Limit(10).
-				Find(&res.Documentations)
 
 			config.DB.Preload("System").
 				Where("(system_id IN ?) OR (system_id IS NULL AND created_by_id = ?)", visibleIDs, userID).
@@ -126,11 +121,6 @@ func GlobalSearch(c *gin.Context) {
 				Find(&res.Notes)
 		}
 	} else {
-		config.DB.Preload("System").
-			Where("LOWER(title) LIKE ? OR LOWER(category) LIKE ? OR LOWER(tags) LIKE ? OR LOWER(content) LIKE ?",
-				pattern, pattern, pattern, pattern).
-			Limit(10).
-			Find(&res.Documentations)
 
 		config.DB.Preload("System").
 			Where("LOWER(title) LIKE ? OR LOWER(label) LIKE ? OR LOWER(tags) LIKE ? OR LOWER(content) LIKE ?",

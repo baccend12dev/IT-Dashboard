@@ -53,7 +53,9 @@ export interface System {
 
 export interface Documentation {
   id: number;
-  system_id: number;
+  system_id: number | null;
+  server_id: number | null;
+  server?: Server;
   system?: System;
   created_by_id?: number | null;
   title: string;

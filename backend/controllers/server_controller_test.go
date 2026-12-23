@@ -25,7 +25,7 @@ func setupTestDB(t *testing.T) {
 		t.Fatalf("Failed to connect to in-memory test database: %v", err)
 	}
 
-	err = db.AutoMigrate(&models.Server{}, &models.User{})
+	err = db.AutoMigrate(&models.Server{}, &models.User{}, &models.Documentation{})
 	if err != nil {
 		t.Fatalf("Failed to migrate database schemas: %v", err)
 	}

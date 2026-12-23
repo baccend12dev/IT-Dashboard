@@ -7,7 +7,9 @@ import (
 
 type Documentation struct {
 	ID          uint      `gorm:"primaryKey" json:"id"`
-	SystemId    uint      `json:"system_id"`
+	SystemId    *uint     `json:"system_id"`
+	ServerId    *uint     `gorm:"index;check:documentation_owner,(system_id IS NULL) <> (server_id IS NULL)" json:"server_id"`
+	Server      *Server   `gorm:"foreignKey:ServerId;constraint:OnDelete:RESTRICT" json:"server,omitempty"`
 	System      *System   `gorm:"foreignKey:SystemId" json:"system,omitempty"`
 	CreatedByID *uint     `gorm:"index" json:"created_by_id"`
 	Title       string    `gorm:"type:varchar(255)" json:"title"`
